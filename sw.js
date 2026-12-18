@@ -1,6 +1,6 @@
-/* CivilCUCEI Study — Service Worker offline-first v2 (Libro Virtual) */
-const CACHE_NAME = 'civilcucei-study-v2.0.0';
-const RUNTIME_CACHE = 'civilcucei-runtime-v2.0.0';
+/* CivilCUCEI Study — Service Worker offline-first v3.0.0 */
+const CACHE_NAME = 'civilcucei-study-v3.0.0';
+const RUNTIME_CACHE = 'civilcucei-runtime-v3.0.0';
 
 const CORE_ASSETS = [
   './',

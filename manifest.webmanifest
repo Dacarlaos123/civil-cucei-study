@@ -1,7 +1,7 @@
 {
   "name": "CivilCUCEI Study — Ingeniería Civil UdeG",
   "short_name": "CivilCUCEI",
-  "description": "PWA de estudio offline-first para estudiantes de Ingeniería Civil del CUCEI (Universidad de Guadalajara): Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I.",
+  "description": "PWA gamificada offline-first para estudiantes de Ingeniería Civil del CUCEI (Universidad de Guadalajara): Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I.",
   "lang": "es-MX",
   "dir": "ltr",
   "id": "./",
@@ -9,8 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0b1120",
-  "theme_color": "#0f172a",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "categories": ["education", "utilities", "productivity"],
   "icons": [
     {

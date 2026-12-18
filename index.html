@@ -1,43 +1,48 @@
 <!DOCTYPE html>
-<html lang="es-MX" class="dark">
+<html lang="es-MX">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f172a" />
-  <meta name="description" content="CivilCUCEI Study: Libro virtual interactivo offline-first para Ingeniería Civil en el CUCEI (Universidad de Guadalajara). Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I." />
+  <meta name="theme-color" content="#FFFFFF" />
+  <meta name="description" content="CivilCUCEI Study v3.0: PWA gamificada offline-first para Ingeniería Civil del CUCEI (Universidad de Guadalajara). Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="CivilCUCEI" />
 
-  <title>CivilCUCEI Study — Libro Virtual de Ingeniería Civil UdeG</title>
+  <title>CivilCUCEI Study — Ingeniería Civil UdeG</title>
 
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
 
-  <!-- Tipografía editorial y técnica -->
+  <!-- Tipografía amigable y técnica -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
 
   <!-- Tailwind CSS vía CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     if (window.tailwind) {
       tailwind.config = {
-        darkMode: 'class',
         theme: {
           extend: {
             fontFamily: {
+              display: ['Nunito', 'Inter', 'system-ui', 'sans-serif'],
               sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
               mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
             },
             colors: {
-              canvas: '#0b1120',
-              surface: '#111a2e',
-              elevated: '#18243d',
-              engblue: '#38bdf8',
-              engamber: '#f59e0b'
+              canvas: '#FFFFFF',
+              card: '#F7F7F7',
+              stroke: '#E5E5E5',
+              ink: '#1F2937',
+              muted: '#6B7280',
+              duoGreen: '#58CC02',
+              duoBlue: '#1CB0F6',
+              duoAmber: '#D97706',
+              duoOrange: '#FF9600',
+              duoRed: '#FF4B4B'
             }
           }
         }
@@ -45,61 +50,91 @@
     }
   </script>
 
-  <!-- Estilos editoriales mobile-first y tema oscuro offline-safe -->
+  <!-- Estilos v3.0 claros tipo Duolingo y offline-safe -->
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body class="bg-canvas text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
-  <!-- Encabezado superior fijo -->
+<body class="bg-canvas text-ink antialiased selection:bg-sky-200 selection:text-slate-900">
+  <!-- Encabezado superior fijo con HUD gamificado (Racha, XP, Corazones opcionales) -->
   <header id="app-header" class="app-header sticky top-0 z-40">
-    <div class="app-shell flex items-center justify-between gap-2.5 py-2.5 px-4">
+    <div class="app-shell flex items-center justify-between gap-2 py-2.5 px-4">
       <button
         id="btn-brand-home"
         type="button"
-        class="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-xl min-w-0"
+        class="flex items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-xl min-w-0"
         aria-label="Ir al inicio de CivilCUCEI Study"
       >
-        <img src="./icon.svg" alt="" width="34" height="34" class="w-8 h-8 rounded-lg shrink-0" />
-        <div class="leading-tight truncate">
-          <div class="text-sm font-bold tracking-tight text-slate-50">CivilCUCEI <span class="text-amber-400">Study</span></div>
-          <div class="text-[11px] font-medium text-slate-400 truncate">Libro Virtual · Ing. Civil UdeG</div>
+        <img src="./icon.svg" alt="" width="34" height="34" class="w-8 h-8 rounded-xl shrink-0 shadow-sm" />
+        <div class="leading-tight truncate hidden xs:block sm:block">
+          <div class="text-sm font-black tracking-tight text-slate-800 font-display">Civil<span class="text-[#58CC02]">CUCEI</span></div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">UdeG · v3</div>
         </div>
       </button>
 
-      <div class="flex items-center gap-1.5 shrink-0">
+      <!-- Barra HUD: Racha, XP diario, Corazones (si activos), Enfoque (Modo Libro) y estado -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button
+          id="hud-streak"
+          type="button"
+          class="hud-pill hud-streak"
+          title="Racha diaria de estudio"
+          aria-label="Racha diaria"
+        >
+          <span aria-hidden="true">🔥</span>
+          <span id="hud-streak-val">0</span>
+        </button>
+
+        <button
+          id="hud-xp"
+          type="button"
+          class="hud-pill hud-xp"
+          title="XP ganados hoy frente a tu meta diaria"
+          aria-label="XP diarios"
+        >
+          <span aria-hidden="true">⚡</span>
+          <span id="hud-xp-val">0/50</span>
+        </button>
+
+        <button
+          id="hud-hearts"
+          type="button"
+          class="hud-pill hud-hearts hidden"
+          title="Corazones opcionales activos"
+          aria-label="Corazones"
+        >
+          <span aria-hidden="true">❤️</span>
+          <span id="hud-hearts-val">5</span>
+        </button>
+
         <button
           id="btn-focus-mode"
           type="button"
-          class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/90 text-slate-200 border border-slate-700 hover:border-sky-400/60 transition"
+          class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#F7F7F7] text-slate-700 border-2 border-[#E5E5E5] hover:border-sky-400 transition"
           aria-pressed="false"
-          title="Activar o desactivar modo enfoque de lectura"
+          title="Alternar modo enfoque en Modo Libro"
         >
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
-            <circle cx="12" cy="12" r="3"></circle>
-          </svg>
           <span id="btn-focus-label">Enfoque</span>
         </button>
 
         <button
           id="btn-install-pwa"
           type="button"
-          class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition"
+          class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-[#58CC02] text-white border-b-2 border-[#46A302] active:translate-y-0.5 transition"
         >
           Instalar
         </button>
 
-        <span id="network-badge" class="status-pill" aria-live="polite">
+        <span id="network-badge" class="status-pill" aria-live="polite" title="Estado de conexión">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="network-badge-text">En línea</span>
+          <span id="network-badge-text" class="hidden sm:inline">En línea</span>
         </span>
       </div>
     </div>
 
-    <!-- Barra superior de lectura de capítulo (visible dentro de un tema) -->
+    <!-- Barra superior de lectura de capítulo (visible dentro de un capítulo) -->
     <div id="reading-bar" class="reading-bar hidden" aria-label="Progreso del capítulo actual">
       <div class="app-shell px-4 py-1.5 flex items-center justify-between gap-3 text-[11px]">
-        <span id="reading-bar-title" class="text-slate-300 font-medium truncate">Capítulo</span>
-        <span id="reading-bar-pct" class="font-mono font-bold text-sky-400 shrink-0">0%</span>
+        <span id="reading-bar-title" class="text-slate-600 font-bold truncate">Capítulo</span>
+        <span id="reading-bar-pct" class="font-mono font-extrabold text-slate-800 shrink-0">0%</span>
       </div>
       <div class="reading-progress-track">
         <div id="reading-bar-fill" class="reading-progress-fill" style="width: 0%"></div>
@@ -109,9 +144,9 @@
 
   <!-- Banner de actualización disponible de Service Worker -->
   <div id="sw-update-banner" class="hidden app-shell px-4 pt-3">
-    <div class="rounded-xl bg-sky-950/90 border border-sky-400/40 px-3.5 py-2.5 flex items-center justify-between gap-3">
-      <span class="text-xs text-sky-100 font-medium">Hay contenido actualizado disponible sin conexión.</span>
-      <button id="btn-sw-reload" type="button" class="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 text-xs font-bold shrink-0">
+    <div class="rounded-2xl bg-[#E0F4FE] border-2 border-[#1CB0F6] px-3.5 py-2.5 flex items-center justify-between gap-3">
+      <span class="text-xs text-slate-800 font-bold">¡Nueva versión disponible sin conexión!</span>
+      <button id="btn-sw-reload" type="button" class="btn-duo btn-duo-blue py-1.5 px-3 min-h-[36px] text-xs shrink-0">
         Actualizar
       </button>
     </div>
@@ -120,12 +155,35 @@
   <!-- Contenedor principal renderizado dinámicamente -->
   <main id="app-main" class="app-shell px-4 pt-4 pb-28 min-h-[calc(100dvh-120px)]" tabindex="-1">
     <noscript>
-      <div class="card-surface p-6 text-center mt-8">
-        <h1 class="text-lg font-bold text-slate-100 mb-2">Se requiere JavaScript</h1>
-        <p class="text-sm text-slate-300">Activa JavaScript en tu navegador para utilizar el libro virtual CivilCUCEI Study y guardar tu progreso sin conexión.</p>
+      <div class="card-duo p-6 text-center mt-8">
+        <h1 class="text-lg font-extrabold text-slate-800 mb-2">Se requiere JavaScript</h1>
+        <p class="text-sm text-slate-600">Activa JavaScript en tu navegador para utilizar CivilCUCEI Study y guardar tu progreso sin conexión.</p>
       </div>
     </noscript>
   </main>
+
+  <!-- Modal discreto de Formulario Rápido (fórmulas y conversiones del capítulo) -->
+  <div id="formula-modal" class="formula-modal hidden" role="dialog" aria-modal="true" aria-labelledby="formula-modal-title">
+    <div class="formula-backdrop" data-action="close-formula-modal"></div>
+    <div class="formula-sheet">
+      <div class="flex items-center justify-between gap-3 pb-3 border-b-2 border-[#E5E5E5]">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#1CB0F6]">Formulario rápido</div>
+          <h2 id="formula-modal-title" class="text-base font-black text-slate-800 font-display">Fórmulas y unidades</h2>
+        </div>
+        <button
+          id="btn-close-formula"
+          type="button"
+          class="w-9 h-9 rounded-xl bg-[#F7F7F7] border-2 border-[#E5E5E5] text-slate-600 font-extrabold flex items-center justify-center hover:bg-slate-200"
+          data-action="close-formula-modal"
+          aria-label="Cerrar formulario rápido"
+        >
+          ✕
+        </button>
+      </div>
+      <div id="formula-modal-body" class="py-3 space-y-3 overflow-y-auto max-h-[68dvh]"></div>
+    </div>
+  </div>
 
   <!-- Botón flotante para salir de Modo Enfoque -->
   <button
@@ -142,9 +200,9 @@
 
   <!-- Navegación inferior fija mobile-first -->
   <nav id="bottom-nav" class="bottom-nav fixed bottom-0 inset-x-0 z-50" aria-label="Navegación principal">
-    <div class="app-shell grid grid-cols-4 gap-1 px-2 py-1.5">
+    <div class="app-shell grid grid-cols-4 gap-1.5 px-2 py-1.5">
       <button id="nav-home" type="button" data-nav="home" class="nav-item" aria-current="page">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 10.5 12 3l9 7.5"></path>
           <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"></path>
         </svg>
@@ -152,30 +210,31 @@
       </button>
 
       <button id="nav-cursos" type="button" data-nav="cursos" class="nav-item">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"></path>
-          <path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"></path>
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="6" cy="19" r="3"></circle>
+          <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+          <circle cx="18" cy="5" r="3"></circle>
         </svg>
-        <span>Libros</span>
+        <span id="nav-cursos-label">Ruta</span>
       </button>
 
       <button id="nav-errores" type="button" data-nav="errores" class="nav-item relative">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 9v4"></path>
-          <path d="M12 17h.01"></path>
-          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <circle cx="12" cy="12" r="5"></circle>
+          <circle cx="12" cy="12" r="1.5" fill="currentColor"></circle>
         </svg>
         <span>Repaso</span>
         <span id="nav-error-badge" class="nav-badge hidden" aria-label="Errores pendientes">0</span>
       </button>
 
       <button id="nav-progreso" type="button" data-nav="progreso" class="nav-item">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="18" y1="20" x2="18" y2="10"></line>
-          <line x1="12" y1="20" x2="12" y2="4"></line>
-          <line x1="6" y1="20" x2="6" y2="14"></line>
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20V10"></path>
+          <path d="M18 20V4"></path>
+          <path d="M6 20v-4"></path>
         </svg>
-        <span>Progreso</span>
+        <span>Ajustes</span>
       </button>
     </div>
   </nav>
@@ -183,14 +242,14 @@
   <!-- Input oculto para importar respaldo JSON -->
   <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
 
-  <!-- Módulos de contenido de los 4 libros/cursos (exponen en window.CURSOS) -->
+  <!-- Módulos de contenido intactos (44 capítulos en window.CURSOS) -->
   <script>window.CURSOS = [];</script>
   <script src="./data/solidos.js"></script>
   <script src="./data/hidraulica.js"></script>
   <script src="./data/suelos.js"></script>
   <script src="./data/construcciones.js"></script>
 
-  <!-- Motor principal de la aplicación -->
+  <!-- Motor principal v3.0 -->
   <script src="./app.js"></script>
 
   <!-- Registro de Service Worker offline-first con detección de actualización -->
