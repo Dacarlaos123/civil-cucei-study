@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="CivilCUCEI Study Icon">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="steelGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark slate-blue base -->
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)"/>
+
+  <!-- Subtle structural frame ring -->
+  <rect x="28" y="28" width="456" height="456" rx="84" fill="none" stroke="#334155" stroke-width="6"/>
+
+  <!-- Structural bridge / truss arch silhouette -->
+  <path d="M88 336 Q256 176 424 336" fill="none" stroke="url(#steelGrad)" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Vertical hangers / truss members -->
+  <line x1="168" y1="274" x2="168" y2="336" stroke="#38bdf8" stroke-width="10" stroke-linecap="round"/>
+  <line x1="256" y1="256" x2="256" y2="336" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
+  <line x1="344" y1="274" x2="344" y2="336" stroke="#38bdf8" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Bridge deck / I-beam top flange -->
+  <rect x="76" y="332" width="360" height="22" rx="8" fill="#e2e8f0"/>
+
+  <!-- I-beam central structural emblem (Amber engineering accent) -->
+  <path d="M196 126 H316 V154 H272 V232 H316 V258 H196 V232 H240 V154 H196 Z" fill="url(#amberGrad)"/>
+
+  <!-- Support piers / foundations -->
+  <polygon points="104,354 148,354 162,404 90,404" fill="#475569"/>
+  <polygon points="364,354 408,354 422,404 350,404" fill="#475569"/>
+  <rect x="76" y="400" width="360" height="10" rx="5" fill="#38bdf8" opacity="0.75"/>
+</svg>
