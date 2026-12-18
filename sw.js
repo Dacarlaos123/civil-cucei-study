@@ -1,6 +1,6 @@
-/* CivilCUCEI Study — Service Worker offline-first */
-const CACHE_NAME = 'civilcucei-study-v1.0.0';
-const RUNTIME_CACHE = 'civilcucei-runtime-v1.0.0';
+/* CivilCUCEI Study — Service Worker offline-first v2 (Libro Virtual) */
+const CACHE_NAME = 'civilcucei-study-v2.0.0';
+const RUNTIME_CACHE = 'civilcucei-runtime-v2.0.0';
 
 const CORE_ASSETS = [
   './',
@@ -41,15 +41,16 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Same-origin assets: cache-first with background refresh (stale-while-revalidate)
+  // Recursos del mismo origen (shell, data/, img/): cache-first con actualización en segundo plano
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
         const networkFetch = fetch(request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.ok) {
+              const targetCache = url.pathname.includes('/img/') ? RUNTIME_CACHE : CACHE_NAME;
               const clone = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+              caches.open(targetCache).then((cache) => cache.put(request, clone));
             }
             return networkResponse;
           })
@@ -61,7 +62,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // External CDN assets (Tailwind CDN, Google Fonts): cache-first for offline resilience
+  // Recursos externos CDN (Tailwind, Google Fonts): cache-first para uso sin internet
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) return cachedResponse;

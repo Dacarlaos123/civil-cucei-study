@@ -4,18 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
-  <meta name="description" content="CivilCUCEI Study: PWA de estudio offline-first para Ingeniería Civil en el CUCEI (Universidad de Guadalajara). Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I." />
+  <meta name="description" content="CivilCUCEI Study: Libro virtual interactivo offline-first para Ingeniería Civil en el CUCEI (Universidad de Guadalajara). Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="CivilCUCEI" />
 
-  <title>CivilCUCEI Study — Ingeniería Civil UdeG</title>
+  <title>CivilCUCEI Study — Libro Virtual de Ingeniería Civil UdeG</title>
 
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
 
-  <!-- Tipografía técnica legible -->
+  <!-- Tipografía editorial y técnica -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -45,51 +45,97 @@
     }
   </script>
 
-  <!-- Estilos complementarios y tema oscuro offline-safe -->
+  <!-- Estilos editoriales mobile-first y tema oscuro offline-safe -->
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="bg-canvas text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
   <!-- Encabezado superior fijo -->
   <header id="app-header" class="app-header sticky top-0 z-40">
-    <div class="app-shell flex items-center justify-between gap-3 py-3 px-4">
+    <div class="app-shell flex items-center justify-between gap-2.5 py-2.5 px-4">
       <button
         id="btn-brand-home"
         type="button"
-        class="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-xl"
+        class="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-xl min-w-0"
         aria-label="Ir al inicio de CivilCUCEI Study"
       >
         <img src="./icon.svg" alt="" width="34" height="34" class="w-8 h-8 rounded-lg shrink-0" />
-        <div class="leading-tight">
+        <div class="leading-tight truncate">
           <div class="text-sm font-bold tracking-tight text-slate-50">CivilCUCEI <span class="text-amber-400">Study</span></div>
-          <div class="text-[11px] font-medium text-slate-400">Ingeniería Civil · UdeG</div>
+          <div class="text-[11px] font-medium text-slate-400 truncate">Libro Virtual · Ing. Civil UdeG</div>
         </div>
       </button>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          id="btn-focus-mode"
+          type="button"
+          class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/90 text-slate-200 border border-slate-700 hover:border-sky-400/60 transition"
+          aria-pressed="false"
+          title="Activar o desactivar modo enfoque de lectura"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+          <span id="btn-focus-label">Enfoque</span>
+        </button>
+
         <button
           id="btn-install-pwa"
           type="button"
-          class="hidden items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition"
+          class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition"
         >
-          Instalar app
+          Instalar
         </button>
+
         <span id="network-badge" class="status-pill" aria-live="polite">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="network-badge-text">En línea</span>
         </span>
       </div>
     </div>
+
+    <!-- Barra superior de lectura de capítulo (visible dentro de un tema) -->
+    <div id="reading-bar" class="reading-bar hidden" aria-label="Progreso del capítulo actual">
+      <div class="app-shell px-4 py-1.5 flex items-center justify-between gap-3 text-[11px]">
+        <span id="reading-bar-title" class="text-slate-300 font-medium truncate">Capítulo</span>
+        <span id="reading-bar-pct" class="font-mono font-bold text-sky-400 shrink-0">0%</span>
+      </div>
+      <div class="reading-progress-track">
+        <div id="reading-bar-fill" class="reading-progress-fill" style="width: 0%"></div>
+      </div>
+    </div>
   </header>
+
+  <!-- Banner de actualización disponible de Service Worker -->
+  <div id="sw-update-banner" class="hidden app-shell px-4 pt-3">
+    <div class="rounded-xl bg-sky-950/90 border border-sky-400/40 px-3.5 py-2.5 flex items-center justify-between gap-3">
+      <span class="text-xs text-sky-100 font-medium">Hay contenido actualizado disponible sin conexión.</span>
+      <button id="btn-sw-reload" type="button" class="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 text-xs font-bold shrink-0">
+        Actualizar
+      </button>
+    </div>
+  </div>
 
   <!-- Contenedor principal renderizado dinámicamente -->
   <main id="app-main" class="app-shell px-4 pt-4 pb-28 min-h-[calc(100dvh-120px)]" tabindex="-1">
     <noscript>
       <div class="card-surface p-6 text-center mt-8">
         <h1 class="text-lg font-bold text-slate-100 mb-2">Se requiere JavaScript</h1>
-        <p class="text-sm text-slate-300">Activa JavaScript en tu navegador para utilizar CivilCUCEI Study y guardar tu progreso sin conexión.</p>
+        <p class="text-sm text-slate-300">Activa JavaScript en tu navegador para utilizar el libro virtual CivilCUCEI Study y guardar tu progreso sin conexión.</p>
       </div>
     </noscript>
   </main>
+
+  <!-- Botón flotante para salir de Modo Enfoque -->
+  <button
+    id="btn-exit-focus-fab"
+    type="button"
+    class="focus-exit-fab hidden"
+    aria-label="Salir del modo enfoque"
+  >
+    Salir de enfoque ✕
+  </button>
 
   <!-- Notificaciones Toast -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
@@ -107,12 +153,10 @@
 
       <button id="nav-cursos" type="button" data-nav="cursos" class="nav-item">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-          <line x1="9" y1="7" x2="16" y2="7"></line>
-          <line x1="9" y1="11" x2="14" y2="11"></line>
+          <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"></path>
+          <path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"></path>
         </svg>
-        <span>Cursos</span>
+        <span>Libros</span>
       </button>
 
       <button id="nav-errores" type="button" data-nav="errores" class="nav-item relative">
@@ -139,7 +183,7 @@
   <!-- Input oculto para importar respaldo JSON -->
   <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
 
-  <!-- Módulos de contenido de los 4 cursos (exponen en window.CURSOS) -->
+  <!-- Módulos de contenido de los 4 libros/cursos (exponen en window.CURSOS) -->
   <script>window.CURSOS = [];</script>
   <script src="./data/solidos.js"></script>
   <script src="./data/hidraulica.js"></script>
@@ -149,7 +193,7 @@
   <!-- Motor principal de la aplicación -->
   <script src="./app.js"></script>
 
-  <!-- Registro de Service Worker offline-first -->
+  <!-- Registro de Service Worker offline-first con detección de actualización -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
@@ -157,6 +201,18 @@
           .register('./sw.js', { scope: './' })
           .then((reg) => {
             window.__swRegistration = reg;
+            if (reg.waiting) {
+              window.dispatchEvent(new CustomEvent('civilcucei:sw-update', { detail: reg }));
+            }
+            reg.addEventListener('updatefound', () => {
+              const newWorker = reg.installing;
+              if (!newWorker) return;
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  window.dispatchEvent(new CustomEvent('civilcucei:sw-update', { detail: reg }));
+                }
+              });
+            });
           })
           .catch((err) => {
             console.warn('No se pudo registrar el Service Worker:', err);

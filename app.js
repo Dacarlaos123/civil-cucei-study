@@ -1,9 +1,9 @@
-/* CivilCUCEI Study — Motor principal de la PWA (sin dependencias ni bundlers) */
+/* CivilCUCEI Study — Motor de Libro Virtual y Dinámico (sin dependencias ni bundlers) */
 (() => {
   'use strict';
 
   const STORAGE_KEY = 'civilcucei_study_state_v1';
-  const SCHEMA_VERSION = 1;
+  const SCHEMA_VERSION = 2;
   const QUIZ_PASS_SCORE = 70;
   const WEIGHTS = {
     EJERCICIOS: 50,
@@ -12,7 +12,7 @@
   };
 
   /* =========================================================================
-   * 1. CAPA DE PERSISTENCIA MODULAR (localStorage listo para Firebase Firestore)
+   * 1. CAPA DE PERSISTENCIA MODULAR (localStorage listo para sincronización cloud)
    * ========================================================================= */
   const createEmptyState = () => ({
     schemaVersion: SCHEMA_VERSION,
@@ -21,11 +21,11 @@
     ejerciciosResueltos: {},  // { [ejId]: { correcto: true, intentos, ultimaRespuesta, fecha } }
     quizzes: {},              // { [temaId]: { mejorPuntaje, aprobado, intentos, ultimoPuntaje, fecha } }
     errores: {},              // { [ejId]: { cursoId, temaId, ejercicioId, fallos, ultimaRespuesta, fechaUltimoFallo, resueltoDespues } }
-    checkpoint: null          // { cursoId, temaId, subtab: 'teoria'|'ejercicios'|'quiz', ejercicioIdx: 0, fecha }
+    checkpoint: null          // { cursoId, temaId, subtab: 'teoria'|'ejemplo'|'ejercicios'|'quiz', ejercicioIdx: 0, fecha }
   });
 
   const StorageService = (() => {
-    let cloudAdapter = null; // Gancho para inyectar Firebase Cloud Firestore en el futuro
+    let cloudAdapter = null;
 
     const sanitizeState = (raw) => {
       const base = createEmptyState();
@@ -109,11 +109,10 @@
     return { load, save, exportBackup, parseBackup, setCloudAdapter, createEmptyState };
   })();
 
-  // Exponer gancho limpio para futura integración con Firebase Cloud Firestore
   window.CivilCUCEIStorage = StorageService;
 
   /* =========================================================================
-   * 2. CATÁLOGO Y BÚSQUEDA DE CURSOS / TEMAS / EJERCICIOS
+   * 2. CATÁLOGO, BÚSQUEDA Y NORMALIZACIÓN DE TEXTO
    * ========================================================================= */
   const getCursos = () => (Array.isArray(window.CURSOS) ? window.CURSOS : []);
 
@@ -135,6 +134,33 @@
       }
     }
     return null;
+  };
+
+  const normalizeText = (str) =>
+    String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+  const searchChapters = (query, filterCursoId = null) => {
+    const q = normalizeText(query).trim();
+    const cursos = filterCursoId ? [findCurso(filterCursoId)].filter(Boolean) : getCursos();
+    const results = [];
+    for (const curso of cursos) {
+      for (const tema of curso.temas) {
+        if (!q) {
+          results.push({ curso, tema });
+          continue;
+        }
+        const haystack = normalizeText(
+          `${curso.nombre} ${curso.codigo} capitulo ${tema.numero} tema ${tema.numero} ${tema.titulo} ${tema.resumen} ${(tema.teoria?.formulas || []).map((f) => f.nombre).join(' ')}`
+        );
+        if (haystack.includes(q)) {
+          results.push({ curso, tema });
+        }
+      }
+    }
+    return results;
   };
 
   /* =========================================================================
@@ -239,31 +265,40 @@
   };
 
   /* =========================================================================
-   * 4. ESTADO EN MEMORIA Y ENRUTAMIENTO INTERNO
+   * 4. ESTADO EN MEMORIA Y REFERENCIAS DOM
    * ========================================================================= */
   let appState = StorageService.load();
 
-  // Estado transitorio de interfaz (no persistido)
   const ui = {
-    view: 'home',            // 'home' | 'cursos' | 'curso' | 'tema' | 'errores' | 'progreso'
+    view: 'home',              // 'home' | 'cursos' | 'curso' | 'tema' | 'errores' | 'progreso'
     cursoId: null,
     temaId: null,
-    subtab: 'teoria',        // 'teoria' | 'ejercicios' | 'quiz'
+    subtab: 'teoria',          // 'teoria' | 'ejemplo' | 'ejercicios' | 'quiz'
+    focusMode: false,
+    globalSearch: '',
+    courseSearch: '',
     errorFilter: 'pendientes', // 'pendientes' | 'superados' | 'todos'
     activeErrorPracticeId: null,
-    hintLevels: {},          // { [ejId]: 0..3 } pistas reveladas por ejercicio
-    draftAnswers: {},        // { [ejId]: string } borrador actual del usuario
-    lastFeedback: {},        // { [ejId]: { ok: boolean, message: string, submittedVal: string } }
-    quizSelections: {},      // { [temaId]: { [qId]: number } }
-    quizResult: {}           // { [temaId]: { puntaje, aciertos, total, aprobado, detalles } }
+    hintLevels: {},
+    draftAnswers: {},
+    lastFeedback: {},
+    quizSelections: {},
+    quizResult: {}
   };
 
   const mainEl = document.getElementById('app-main');
   const toastContainer = document.getElementById('toast-container');
   const errorBadgeEl = document.getElementById('nav-error-badge');
+  const readingBarEl = document.getElementById('reading-bar');
+  const readingBarTitleEl = document.getElementById('reading-bar-title');
+  const readingBarPctEl = document.getElementById('reading-bar-pct');
+  const readingBarFillEl = document.getElementById('reading-bar-fill');
+  const focusBtnEl = document.getElementById('btn-focus-mode');
+  const focusLabelEl = document.getElementById('btn-focus-label');
+  const exitFocusFabEl = document.getElementById('btn-exit-focus-fab');
 
   /* =========================================================================
-   * 5. UTILIDADES (escape HTML, fechas, íconos, toast, evaluación numérica)
+   * 5. UTILIDADES (escape HTML, fechas, íconos, toast, visuales SVG/imagen)
    * ========================================================================= */
   const escapeHtml = (str) =>
     String(str ?? '')
@@ -318,6 +353,37 @@
 
   const chevronSvg = `<svg class="accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
+  /**
+   * Renderiza apoyo visual técnico: soporta imagen externa (`img/archivo.png`)
+   * con respaldo automático al SVG técnico integrado.
+   */
+  const renderVisualAid = ({ svg, imagen, caption, alt = 'Diagrama técnico de ingeniería civil' }) => {
+    if (!svg && !imagen) return '';
+
+    let mediaHtml = '';
+    if (imagen) {
+      const cleanSrc = imagen.startsWith('./') || imagen.startsWith('http') ? imagen : `./${imagen}`;
+      mediaHtml = `
+        <img
+          src="${escapeHtml(cleanSrc)}"
+          alt="${escapeHtml(alt)}"
+          loading="lazy"
+          onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='block';"
+        />
+        ${svg ? `<div style="display:none">${svg}</div>` : ''}
+      `;
+    } else if (svg) {
+      mediaHtml = svg;
+    }
+
+    return `
+      <figure class="diagram-frame">
+        ${mediaHtml}
+        ${caption ? `<figcaption class="diagram-caption">${escapeHtml(caption)}</figcaption>` : ''}
+      </figure>
+    `;
+  };
+
   const parseNumericInput = (raw) => {
     if (typeof raw !== 'string' && typeof raw !== 'number') return NaN;
     const cleaned = String(raw)
@@ -341,15 +407,14 @@
         ok,
         submittedVal: selected.toUpperCase(),
         message: ok
-          ? '¡Correcto! Aplicaste bien el criterio técnico.'
-          : `Incorrecto (elegiste ${selected.toUpperCase()}). Revisa la solución paso a paso y el ejercicio quedó guardado en Repaso.`
+          ? '¡Correcto! Aplicaste bien el criterio de ingeniería.'
+          : `Incorrecto (elegiste ${selected.toUpperCase()}). Revisa la solución paso a paso; se registró en tu Bitácora de Repaso.`
       };
     }
 
-    // Numérico con tolerancia por redondeo (±% o ±absoluta)
     const val = parseNumericInput(rawAnswer);
     if (Number.isNaN(val)) {
-      return { valid: false, message: 'Ingresa un valor numérico válido (puedes usar punto o coma decimal).' };
+      return { valid: false, message: 'Ingresa un valor numérico válido (acepta punto o coma decimal).' };
     }
     const expected = Number(ejercicio.respuestaCorrecta);
     const pctTol = Number(ejercicio.toleranciaPorcentaje ?? 2);
@@ -363,13 +428,65 @@
       ok,
       submittedVal: `${val} ${ejercicio.unidad || ''}`.trim(),
       message: ok
-        ? `¡Correcto! Tu resultado (${val} ${ejercicio.unidad}) está dentro de la tolerancia de redondeo (esperado: ${expected} ${ejercicio.unidad}).`
-        : `No coincide (${val} ${ejercicio.unidad}). El valor esperado es ${expected} ${ejercicio.unidad} (±${pctTol}%). Se registró en tu Bitácora de Errores para repasar.`
+        ? `¡Correcto! Tu resultado (${val} ${ejercicio.unidad}) está dentro de la tolerancia (esperado: ${expected} ${ejercicio.unidad}).`
+        : `No coincide (${val} ${ejercicio.unidad}). Esperado: ${expected} ${ejercicio.unidad} (±${pctTol}%). Guardado en Bitácora de Errores.`
     };
   };
 
   /* =========================================================================
-   * 6. ACCIONES DE ESTADO (Checkpoint, Teoría, Ejercicios, Quiz, Errores)
+   * 6. MODO ENFOQUE Y BARRA SUPERIOR DE LECTURA
+   * ========================================================================= */
+  const setFocusMode = (enabled) => {
+    ui.focusMode = Boolean(enabled);
+    document.body.classList.toggle('focus-mode', ui.focusMode);
+    if (focusBtnEl) {
+      focusBtnEl.setAttribute('aria-pressed', String(ui.focusMode));
+      focusBtnEl.classList.toggle('bg-sky-500/20', ui.focusMode);
+      focusBtnEl.classList.toggle('border-sky-400', ui.focusMode);
+      focusBtnEl.classList.toggle('text-sky-200', ui.focusMode);
+    }
+    if (focusLabelEl) {
+      focusLabelEl.textContent = ui.focusMode ? 'Normal' : 'Enfoque';
+    }
+    if (exitFocusFabEl) {
+      exitFocusFabEl.classList.toggle('hidden', !ui.focusMode);
+    }
+  };
+
+  const syncReadingHeader = () => {
+    const inTema = ui.view === 'tema' && ui.cursoId && ui.temaId;
+    if (focusBtnEl) {
+      focusBtnEl.classList.toggle('hidden', !inTema);
+      focusBtnEl.classList.toggle('inline-flex', inTema);
+    }
+    if (!inTema) {
+      if (ui.focusMode) setFocusMode(false);
+      readingBarEl?.classList.add('hidden');
+      return;
+    }
+
+    const curso = findCurso(ui.cursoId);
+    const tema = findTema(ui.cursoId, ui.temaId);
+    if (!curso || !tema) {
+      readingBarEl?.classList.add('hidden');
+      return;
+    }
+
+    const tp = ProgressEngine.calcTema(tema, appState);
+    if (readingBarEl) readingBarEl.classList.remove('hidden');
+    if (readingBarTitleEl) {
+      readingBarTitleEl.textContent = `${curso.nombreCorto} · Cap. ${tema.numero}/${curso.temas.length}: ${tema.titulo}`;
+    }
+    if (readingBarPctEl) {
+      readingBarPctEl.textContent = `${tp.total}% tema`;
+    }
+    if (readingBarFillEl) {
+      readingBarFillEl.style.width = `${tp.total}%`;
+    }
+  };
+
+  /* =========================================================================
+   * 7. ACCIONES DE ESTADO (Checkpoint, Teoría, Ejercicios, Quiz, Errores)
    * ========================================================================= */
   const saveCheckpoint = (cursoId, temaId, subtab = 'teoria', ejercicioIdx = 0) => {
     appState.checkpoint = {
@@ -386,7 +503,7 @@
     const next = !appState.teoriaComprendida[temaId];
     if (next) {
       appState.teoriaComprendida[temaId] = true;
-      showToast('Teoría marcada como Comprendido (+30% del tema).', 'success');
+      showToast('Teoría marcada como Comprendido (+30% del capítulo).', 'success');
     } else {
       delete appState.teoriaComprendida[temaId];
       showToast('Marca de teoría retirada.', 'info');
@@ -418,7 +535,6 @@
       }
       showToast('¡Ejercicio resuelto correctamente!', 'success');
     } else {
-      // No sobreescribe si ya había sido resuelto antes, pero sí registra el fallo en bitácora
       if (!prev?.correcto) {
         appState.ejerciciosResueltos[ejercicio.id] = {
           correcto: false,
@@ -487,9 +603,9 @@
     StorageService.save(appState);
 
     if (aprobadoAhora) {
-      showToast(`¡Mini-quiz aprobado con ${puntaje}%! (+20% del tema).`, 'success');
+      showToast(`¡Mini-quiz aprobado con ${puntaje}%! (+20% del capítulo).`, 'success');
     } else {
-      showToast(`Obtuviste ${puntaje}%. Necesitas al menos ${QUIZ_PASS_SCORE}% para aprobar.`, 'warning');
+      showToast(`Obtuviste ${puntaje}%. Necesitas mínimo ${QUIZ_PASS_SCORE}% para aprobar.`, 'warning');
     }
     render();
   };
@@ -505,11 +621,14 @@
   };
 
   /* =========================================================================
-   * 7. NAVEGACIÓN
+   * 8. NAVEGACIÓN
    * ========================================================================= */
   const navigate = (view, params = {}) => {
     ui.view = view;
-    if ('cursoId' in params) ui.cursoId = params.cursoId;
+    if ('cursoId' in params) {
+      if (ui.cursoId !== params.cursoId) ui.courseSearch = '';
+      ui.cursoId = params.cursoId;
+    }
     if ('temaId' in params) ui.temaId = params.temaId;
     if ('subtab' in params) ui.subtab = params.subtab;
 
@@ -522,8 +641,7 @@
   };
 
   const updateBottomNav = () => {
-    const activeTab =
-      ui.view === 'curso' || ui.view === 'tema' ? 'cursos' : ui.view;
+    const activeTab = ui.view === 'curso' || ui.view === 'tema' ? 'cursos' : ui.view;
 
     document.querySelectorAll('#bottom-nav [data-nav]').forEach((btn) => {
       const isCurrent = btn.getAttribute('data-nav') === activeTab;
@@ -547,9 +665,50 @@
   };
 
   /* =========================================================================
-   * 8. COMPONENTES REUTILIZABLES (Tarjeta de Ejercicio con colapsables)
+   * 9. COMPONENTES REUTILIZABLES (Índice de capítulos, Tarjeta de Ejercicio)
    * ========================================================================= */
-  const renderExerciseCard = (cursoId, temaId, ej, index, contextPrefix = 'topic') => {
+  const renderChapterCard = (curso, tema, showCourseLabel = false) => {
+    const tp = ProgressEngine.calcTema(tema, appState);
+    return `
+      <button
+        type="button"
+        class="card-surface card-interactive p-4 text-left w-full space-y-2.5"
+        data-action="open-tema"
+        data-curso-id="${curso.id}"
+        data-tema-id="${tema.id}"
+        data-subtab="teoria"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <div class="text-xs font-mono text-sky-400">
+              ${showCourseLabel ? `${escapeHtml(curso.nombreCorto)} · ` : ''}Capítulo ${tema.numero}
+            </div>
+            <h3 class="text-base font-bold text-slate-50 mt-0.5">${escapeHtml(tema.titulo)}</h3>
+          </div>
+          <span class="text-sm font-extrabold font-mono ${tp.total === 100 ? 'text-emerald-400' : 'text-slate-200'} shrink-0">
+            ${tp.total}%
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(tema.resumen)}</p>
+
+        <div class="progress-track">
+          <div class="progress-fill ${tp.total === 100 ? 'progress-fill-green' : ''}" style="width:${tp.total}%"></div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5 pt-0.5">
+          <span class="tag-chip ${tp.teoriaOk ? 'tag-green' : ''}">${tp.teoriaOk ? '✓ Teoría' : 'Teoría'}</span>
+          <span class="tag-chip tag-blue">Ejemplo</span>
+          <span class="tag-chip ${tp.resueltosEj === tp.totalEj ? 'tag-green' : ''}">Ejercicios ${tp.resueltosEj}/${tp.totalEj}</span>
+          <span class="tag-chip ${tp.quizOk ? 'tag-green' : ''}">
+            ${tp.quizOk ? `✓ Quiz ${tp.mejorPuntajeQuiz}%` : tp.mejorPuntajeQuiz !== null ? `Quiz ${tp.mejorPuntajeQuiz}%` : 'Quiz'}
+          </span>
+        </div>
+      </button>
+    `;
+  };
+
+  const renderExerciseCard = (cursoId, temaId, ej, index, contextPrefix = 'topic', fallbackSvg = null) => {
     const solvedRec = appState.ejerciciosResueltos[ej.id];
     const isSolved = Boolean(solvedRec?.correcto);
     const hasPendingError = Boolean(appState.errores[ej.id] && !appState.errores[ej.id].resueltoDespues);
@@ -571,10 +730,16 @@
       ? `<span class="tag-chip tag-rose">En repaso</span>`
       : `<span class="tag-chip">Pendiente</span>`;
 
+    const visualHtml = renderVisualAid({
+      svg: ej.svg || fallbackSvg,
+      imagen: ej.imagen,
+      caption: ej.pieDiagrama || (ej.svg || ej.imagen ? `Esquema de referencia · ${ej.titulo}` : ''),
+      alt: `Diagrama de ${ej.titulo}`
+    });
+
     const hintsHtml = ej.pistas
       .map((p, idx) => {
-        const unlocked = idx < revealedHints;
-        if (!unlocked) return '';
+        if (idx >= revealedHints) return '';
         return `
           <div class="rounded-xl bg-slate-900/90 border border-slate-700/60 p-3 mt-2">
             <div class="text-xs font-bold text-amber-400 uppercase tracking-wide mb-1">Pista ${p.nivel} · ${escapeHtml(p.titulo)}</div>
@@ -600,7 +765,7 @@
                   autocomplete="off"
                   data-exercise-input="${ej.id}"
                   value="${escapeHtml(draft)}"
-                  placeholder="Ej. ${escapeHtml(String(Math.round(ej.respuestaCorrecta * 10) / 10).replace(/\d/g, '0'))}"
+                  placeholder="Ingresa resultado..."
                   class="eng-input pr-16"
                 />
                 <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400 pointer-events-none">
@@ -619,7 +784,7 @@
               </button>
             </div>
             <p class="text-[11px] text-slate-400 mt-1.5">
-              Tolerancia automática por redondeo: ±${ej.toleranciaPorcentaje ?? 2}% (o ±${ej.toleranciaAbsoluta ?? 0.05} ${escapeHtml(ej.unidad)}).
+              Tolerancia por redondeo: ±${ej.toleranciaPorcentaje ?? 2}% (o ±${ej.toleranciaAbsoluta ?? 0.05} ${escapeHtml(ej.unidad)}).
             </p>
           </div>
         `
@@ -689,13 +854,14 @@
           ${statusBadge}
         </div>
 
+        ${visualHtml}
+
         <div>
           <h3 class="text-base font-bold text-slate-50">${escapeHtml(ej.titulo)}</h3>
           <p class="text-sm text-slate-300 leading-relaxed mt-1.5">${escapeHtml(ej.enunciado)}</p>
           <p class="text-sm font-semibold text-sky-200 mt-2.5">${escapeHtml(ej.pregunta)}</p>
         </div>
 
-        <!-- Colapsable: Datos -->
         <details class="accordion-box" open>
           <summary>
             <span>Datos del problema (${ej.datos.length})</span>
@@ -704,16 +870,12 @@
           <div class="accordion-body pt-2.5">
             <ul class="space-y-1.5 text-sm text-slate-200 font-mono">
               ${ej.datos
-                .map(
-                  (d) =>
-                    `<li class="flex items-start gap-2"><span class="text-sky-400">•</span><span>${escapeHtml(d)}</span></li>`
-                )
+                .map((d) => `<li class="flex items-start gap-2"><span class="text-sky-400">•</span><span>${escapeHtml(d)}</span></li>`)
                 .join('')}
             </ul>
           </div>
         </details>
 
-        <!-- Colapsable: Pistas escalonadas -->
         <details class="accordion-box" ${revealedHints > 0 ? 'open' : ''}>
           <summary>
             <span>Pistas escalonadas (${revealedHints}/${ej.pistas.length} reveladas)</span>
@@ -748,7 +910,6 @@
         ${inputBlock}
         ${feedbackBanner}
 
-        <!-- Colapsable: Solución detallada paso a paso -->
         <details class="accordion-box" ${shouldOpenSolution ? 'open' : ''}>
           <summary>
             <span>Solución paso a paso</span>
@@ -774,7 +935,7 @@
   };
 
   /* =========================================================================
-   * 9. VISTAS PRINCIPALES
+   * 10. VISTAS PRINCIPALES
    * ========================================================================= */
 
   // --- VISTA: INICIO ---
@@ -783,13 +944,13 @@
     const pendingErrors = ProgressEngine.getPendingErrorCount(appState);
     const cursos = getCursos();
 
-    // Construir bloque "Continuar donde me quedé"
     let checkpointHtml = '';
     const cp = appState.checkpoint;
     const cpCurso = cp ? findCurso(cp.cursoId) : null;
     const cpTema = cp && cpCurso ? findTema(cp.cursoId, cp.temaId) : null;
     const subtabLabel = {
-      teoria: 'Micro-teoría',
+      teoria: 'Teoría',
+      ejemplo: 'Ejemplo resuelto',
       ejercicios: 'Ejercicios',
       quiz: 'Mini-quiz'
     };
@@ -798,13 +959,13 @@
       checkpointHtml = `
         <section class="card-elevated p-4 sm:p-5 space-y-3" aria-label="Continuar estudio">
           <div class="flex items-center justify-between gap-2">
-            <span class="tag-chip tag-amber">Última sesión · ${escapeHtml(formatRelativeDate(cp.fecha))}</span>
+            <span class="tag-chip tag-amber">Última lectura · ${escapeHtml(formatRelativeDate(cp.fecha))}</span>
             <span class="text-xs font-mono text-slate-400">${escapeHtml(cpCurso.codigo)}</span>
           </div>
           <div>
             <div class="text-xs font-semibold uppercase tracking-wide text-sky-400">${escapeHtml(cpCurso.nombre)}</div>
-            <h2 class="text-base font-bold text-slate-50 mt-0.5">Tema ${cpTema.numero}: ${escapeHtml(cpTema.titulo)}</h2>
-            <p class="text-xs text-slate-400 mt-1">Sección abierta: ${escapeHtml(subtabLabel[cp.subtab] || 'Micro-teoría')}</p>
+            <h2 class="text-base font-bold text-slate-50 mt-0.5">Cap. ${cpTema.numero}: ${escapeHtml(cpTema.titulo)}</h2>
+            <p class="text-xs text-slate-400 mt-1">Pestaña abierta: ${escapeHtml(subtabLabel[cp.subtab] || 'Teoría')}</p>
           </div>
           <button
             id="btn-continue-checkpoint"
@@ -821,11 +982,11 @@
       const firstT = firstC.temas[0];
       checkpointHtml = `
         <section class="card-elevated p-4 sm:p-5 space-y-3" aria-label="Comenzar estudio">
-          <span class="tag-chip tag-blue">Listo para empezar · Offline-first</span>
+          <span class="tag-chip tag-blue">Libro Virtual · Offline-first</span>
           <div>
-            <h2 class="text-base font-bold text-slate-50">Inicia tu ruta de estudio CUCEI</h2>
+            <h2 class="text-base font-bold text-slate-50">Abre tu primer capítulo CUCEI</h2>
             <p class="text-sm text-slate-300 mt-1">
-              Empieza con <strong>${escapeHtml(firstC.nombre)}</strong> — Tema 1: ${escapeHtml(firstT.titulo)}.
+              Empieza con <strong>${escapeHtml(firstC.nombre)}</strong> — Cap. 1: ${escapeHtml(firstT.titulo)}.
             </p>
           </div>
           <button
@@ -837,7 +998,7 @@
             data-tema-id="${firstT.id}"
             data-subtab="teoria"
           >
-            Comenzar primer tema →
+            Abrir Capítulo 1 →
           </button>
         </section>
       `;
@@ -845,15 +1006,14 @@
 
     return `
       <div class="view-enter space-y-5">
-        <!-- Hero compacto + Progreso global -->
         <section class="card-surface p-5 space-y-4">
           <div class="flex items-start justify-between gap-3">
             <div>
               <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-50">
-                Tu estudio de Ingeniería Civil
+                Biblioteca de Ingeniería Civil
               </h1>
               <p class="text-sm text-slate-400 mt-1">
-                4 materias clave del CUCEI · 100% funcional sin internet.
+                4 libros interactivos · ${globalProg.totalTemas} capítulos con diagramas, ejemplos resueltos y práctica offline.
               </p>
             </div>
             <div class="text-right shrink-0">
@@ -890,7 +1050,7 @@
             <section class="trap-callout flex items-center justify-between gap-3">
               <div>
                 <div class="text-sm font-bold text-amber-300">Tienes ${pendingErrors} ${pendingErrors === 1 ? 'ejercicio' : 'ejercicios'} en Bitácora de Errores</div>
-                <p class="text-xs text-slate-300 mt-0.5">Practicar tus fallos es la forma más rápida de subir calificación.</p>
+                <p class="text-xs text-slate-300 mt-0.5">Repasa tus errores recientes para consolidar cada tema.</p>
               </div>
               <button
                 type="button"
@@ -905,12 +1065,11 @@
             : ''
         }
 
-        <!-- Acceso rápido a los 4 cursos -->
         <section class="space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Tus 4 cursos CUCEI</h2>
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Libros CUCEI (${cursos.length})</h2>
             <button type="button" class="text-xs font-semibold text-sky-400 hover:text-sky-300" data-action="go-nav" data-nav="cursos">
-              Ver detalle
+              Buscar capítulos
             </button>
           </div>
 
@@ -926,13 +1085,13 @@
                     data-curso-id="${curso.id}"
                   >
                     <div class="flex items-center justify-between gap-2">
-                      <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-800 text-sky-400" style="color:${escapeHtml(curso.color)}">
+                      <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-800" style="color:${escapeHtml(curso.color)}">
                         ${getCourseIconSvg(curso.icono)}
                       </span>
                       <span class="text-xs font-mono font-bold text-slate-200">${prog.total}%</span>
                     </div>
                     <div>
-                      <div class="text-[11px] font-mono text-slate-400">${escapeHtml(curso.codigo)} · ${curso.temas.length} temas</div>
+                      <div class="text-[11px] font-mono text-slate-400">${escapeHtml(curso.codigo)} · ${curso.temas.length} capítulos</div>
                       <div class="text-base font-bold text-slate-50 mt-0.5">${escapeHtml(curso.nombre)}</div>
                     </div>
                     <div class="progress-track">
@@ -948,67 +1107,128 @@
     `;
   };
 
-  // --- VISTA: LISTA DE CURSOS ---
-  const renderCursosView = () => {
+  // --- VISTA: LIBROS + BUSCADOR GLOBAL DE CAPÍTULOS ---
+  const renderCursosListBody = () => {
+    const query = ui.globalSearch.trim();
+    if (query) {
+      const matches = searchChapters(query);
+      if (matches.length === 0) {
+        return `
+          <div class="card-surface p-6 text-center space-y-2">
+            <div class="text-sm font-bold text-slate-200">Sin capítulos que coincidan con "${escapeHtml(query)}"</div>
+            <p class="text-xs text-slate-400">Prueba con palabras clave como Mohr, Manning, Boussinesq, Darcy, cimbra o pandeo.</p>
+          </div>
+        `;
+      }
+      return `
+        <div class="space-y-3">
+          <div class="text-xs font-semibold text-slate-400">${matches.length} ${matches.length === 1 ? 'capítulo encontrado' : 'capítulos encontrados'}</div>
+          ${matches.map(({ curso, tema }) => renderChapterCard(curso, tema, true)).join('')}
+        </div>
+      `;
+    }
+
     const cursos = getCursos();
     return `
-      <div class="view-enter space-y-4">
-        <div>
-          <h1 class="text-xl font-extrabold tracking-tight text-slate-50">Cursos de Ingeniería Civil</h1>
-          <p class="text-sm text-slate-400 mt-1">
-            Temarios alineados a la bibliografía oficial del CUCEI (UdeG). Selecciona una materia para estudiar.
-          </p>
-        </div>
-
-        <div class="space-y-3.5">
-          ${cursos
-            .map((curso) => {
-              const p = ProgressEngine.calcCurso(curso, appState);
-              return `
-                <article class="card-surface p-4 sm:p-5 space-y-3.5">
-                  <div class="flex items-start justify-between gap-3">
-                    <div class="flex items-start gap-3">
-                      <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-800 shrink-0" style="color:${escapeHtml(curso.color)}">
-                        ${getCourseIconSvg(curso.icono)}
-                      </span>
-                      <div>
-                        <div class="text-xs font-mono text-slate-400">${escapeHtml(curso.codigo)} · ${escapeHtml(curso.semestre)}</div>
-                        <h2 class="text-lg font-bold text-slate-50">${escapeHtml(curso.nombre)}</h2>
-                      </div>
+      <div class="space-y-3.5">
+        ${cursos
+          .map((curso) => {
+            const p = ProgressEngine.calcCurso(curso, appState);
+            return `
+              <article class="card-surface p-4 sm:p-5 space-y-3.5">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex items-start gap-3">
+                    <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-slate-800 shrink-0" style="color:${escapeHtml(curso.color)}">
+                      ${getCourseIconSvg(curso.icono)}
+                    </span>
+                    <div>
+                      <div class="text-xs font-mono text-slate-400">${escapeHtml(curso.codigo)} · ${escapeHtml(curso.semestre)}</div>
+                      <h2 class="text-lg font-bold text-slate-50">${escapeHtml(curso.nombre)}</h2>
                     </div>
-                    <span class="text-base font-extrabold font-mono text-sky-400">${p.total}%</span>
                   </div>
+                  <span class="text-base font-extrabold font-mono text-sky-400">${p.total}%</span>
+                </div>
 
-                  <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(curso.descripcion)}</p>
+                <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(curso.descripcion)}</p>
 
-                  <div class="progress-track">
-                    <div class="progress-fill" style="width:${p.total}%; background:${escapeHtml(curso.color)}"></div>
-                  </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${p.total}%; background:${escapeHtml(curso.color)}"></div>
+                </div>
 
-                  <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                    <span class="tag-chip">${p.resueltosEj}/${p.totalEj} ejercicios</span>
-                    <span class="tag-chip">${p.teoriaOkCount}/${p.totalTemas} teorías</span>
-                    <span class="tag-chip">${p.quizOkCount}/${p.totalTemas} quizzes</span>
-                  </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span class="tag-chip">${p.totalTemas} capítulos</span>
+                  <span class="tag-chip">${p.resueltosEj}/${p.totalEj} ejercicios</span>
+                  <span class="tag-chip">${p.teoriaOkCount}/${p.totalTemas} teorías</span>
+                  <span class="tag-chip">${p.quizOkCount}/${p.totalTemas} quizzes</span>
+                </div>
 
-                  <button
-                    type="button"
-                    class="btn-touch btn-primary w-full"
-                    data-action="open-curso"
-                    data-curso-id="${curso.id}"
-                  >
-                    Entrar a ${escapeHtml(curso.nombreCorto)} (${curso.temas.length} temas)
-                  </button>
-                </article>
-              `;
-            })
-            .join('')}
-        </div>
+                <button
+                  type="button"
+                  class="btn-touch btn-primary w-full"
+                  data-action="open-curso"
+                  data-curso-id="${curso.id}"
+                >
+                  Abrir índice de ${escapeHtml(curso.nombreCorto)} (${curso.temas.length} capítulos)
+                </button>
+              </article>
+            `;
+          })
+          .join('')}
       </div>
     `;
   };
 
-  // --- VISTA: DETALLE DE CURSO (Lista de temas + bibliografía) ---
+  const renderCursosView = () => `
+    <div class="view-enter space-y-4">
+      <div>
+        <h1 class="text-xl font-extrabold tracking-tight text-slate-50">Libros y Capítulos CUCEI</h1>
+        <p class="text-sm text-slate-400 mt-1">
+          Busca cualquier tema en los 4 libros o abre el índice completo de cada materia.
+        </p>
+      </div>
+
+      <div class="search-input-wrap">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          id="input-global-search"
+          type="search"
+          class="search-input"
+          placeholder="Buscar tema en los 4 libros (ej. Mohr, Manning, Boussinesq, cimbra)..."
+          value="${escapeHtml(ui.globalSearch)}"
+          data-search-scope="global"
+        />
+        ${
+          ui.globalSearch
+            ? `<button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-200 px-2 py-1" data-action="clear-search" data-scope="global" aria-label="Limpiar búsqueda">✕</button>`
+            : ''
+        }
+      </div>
+
+      <div id="global-cursos-results">${renderCursosListBody()}</div>
+    </div>
+  `;
+
+  // --- VISTA: ÍNDICE DE CAPÍTULOS DE UN LIBRO ---
+  const renderCourseChaptersBody = (curso) => {
+    const matches = searchChapters(ui.courseSearch, curso.id);
+    if (matches.length === 0) {
+      return `
+        <div class="card-surface p-5 text-center space-y-2">
+          <div class="text-sm font-bold text-slate-200">No hay capítulos con "${escapeHtml(ui.courseSearch)}"</div>
+          <p class="text-xs text-slate-400">Borra el filtro para ver los ${curso.temas.length} capítulos del libro.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="space-y-3">
+        ${matches.map(({ tema }) => renderChapterCard(curso, tema, false)).join('')}
+      </div>
+    `;
+  };
+
   const renderCursoDetailView = () => {
     const curso = findCurso(ui.cursoId);
     if (!curso) return renderCursosView();
@@ -1022,7 +1242,7 @@
           data-action="go-nav"
           data-nav="cursos"
         >
-          ← Todos los cursos
+          ← Todos los libros
         </button>
 
         <section class="card-surface p-4 sm:p-5 space-y-3">
@@ -1056,57 +1276,38 @@
           </details>
         </section>
 
+        <!-- Buscador rápido dentro del libro -->
+        <div class="search-input-wrap">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            id="input-course-search"
+            type="search"
+            class="search-input"
+            placeholder="Filtrar capítulos en ${escapeHtml(curso.nombreCorto)}..."
+            value="${escapeHtml(ui.courseSearch)}"
+            data-search-scope="course"
+          />
+          ${
+            ui.courseSearch
+              ? `<button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-200 px-2 py-1" data-action="clear-search" data-scope="course" aria-label="Limpiar filtro">✕</button>`
+              : ''
+          }
+        </div>
+
         <section class="space-y-3">
-          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Temario (${curso.temas.length} unidades)</h2>
-          ${curso.temas
-            .map((tema) => {
-              const tp = ProgressEngine.calcTema(tema, appState);
-              return `
-                <button
-                  type="button"
-                  class="card-surface card-interactive p-4 text-left w-full space-y-2.5"
-                  data-action="open-tema"
-                  data-curso-id="${curso.id}"
-                  data-tema-id="${tema.id}"
-                  data-subtab="teoria"
-                >
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <div class="text-xs font-mono text-sky-400">Tema ${tema.numero}</div>
-                      <h3 class="text-base font-bold text-slate-50 mt-0.5">${escapeHtml(tema.titulo)}</h3>
-                    </div>
-                    <span class="text-sm font-extrabold font-mono ${tp.total === 100 ? 'text-emerald-400' : 'text-slate-200'} shrink-0">
-                      ${tp.total}%
-                    </span>
-                  </div>
-
-                  <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(tema.resumen)}</p>
-
-                  <div class="progress-track">
-                    <div class="progress-fill ${tp.total === 100 ? 'progress-fill-green' : ''}" style="width:${tp.total}%"></div>
-                  </div>
-
-                  <div class="flex flex-wrap gap-1.5 pt-0.5">
-                    <span class="tag-chip ${tp.teoriaOk ? 'tag-green' : ''}">
-                      ${tp.teoriaOk ? '✓ Teoría' : 'Teoría'}
-                    </span>
-                    <span class="tag-chip ${tp.resueltosEj === tp.totalEj ? 'tag-green' : ''}">
-                      Ejercicios ${tp.resueltosEj}/${tp.totalEj}
-                    </span>
-                    <span class="tag-chip ${tp.quizOk ? 'tag-green' : ''}">
-                      ${tp.quizOk ? `✓ Quiz ${tp.mejorPuntajeQuiz}%` : tp.mejorPuntajeQuiz !== null ? `Quiz ${tp.mejorPuntajeQuiz}%` : 'Mini-quiz'}
-                    </span>
-                  </div>
-                </button>
-              `;
-            })
-            .join('')}
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Índice de capítulos (${curso.temas.length})</h2>
+          </div>
+          <div id="course-chapters-results">${renderCourseChaptersBody(curso)}</div>
         </section>
       </div>
     `;
   };
 
-  // --- VISTA: ESPACIO DE ESTUDIO DEL TEMA (Teoría / Ejercicios / Mini-Quiz) ---
+  // --- VISTA: PÁGINA DE CAPÍTULO (Teoría / Ejemplo resuelto / Ejercicios / Mini-Quiz) ---
   const renderTemaView = () => {
     const curso = findCurso(ui.cursoId);
     const tema = curso ? findTema(ui.cursoId, ui.temaId) : null;
@@ -1114,13 +1315,21 @@
 
     const tp = ProgressEngine.calcTema(tema, appState);
     const temaIndex = curso.temas.findIndex((t) => t.id === tema.id);
+    const prevTema = temaIndex > 0 ? curso.temas[temaIndex - 1] : null;
     const nextTema = temaIndex >= 0 && temaIndex < curso.temas.length - 1 ? curso.temas[temaIndex + 1] : null;
 
     let subtabContent = '';
 
-    // 1. Subpestaña: MICRO-TEORÍA
+    // 1. PESTAÑA: TEORÍA AMPLIADA Y ESCANEABLE + DIAGRAMA ARRIBA DE FÓRMULAS
     if (ui.subtab === 'teoria') {
       const t = tema.teoria;
+      const teoriaVisual = renderVisualAid({
+        svg: tema.svg || t.svg,
+        imagen: tema.imagen || t.imagen,
+        caption: tema.pieDiagrama || t.pieDiagrama || `Esquema conceptual · Cap. ${tema.numero}: ${tema.titulo}`,
+        alt: `Diagrama técnico de ${tema.titulo}`
+      });
+
       subtabContent = `
         <div class="space-y-4">
           <section class="card-surface p-4 sm:p-5 space-y-2">
@@ -1128,8 +1337,10 @@
             <p class="text-sm sm:text-[15px] text-slate-200 leading-relaxed">${escapeHtml(t.enPalabrasSimples)}</p>
           </section>
 
+          ${teoriaVisual}
+
           <section class="card-surface p-4 sm:p-5 space-y-3">
-            <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Fórmulas y unidades (SI / Equivalencias)</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Fórmulas y unidades (SI / Sistema Inglés)</div>
             <div class="space-y-3">
               ${t.formulas
                 .map(
@@ -1160,10 +1371,9 @@
             <p class="text-sm text-slate-200 leading-relaxed">${escapeHtml(t.aplicacionLab)}</p>
           </section>
 
-          <!-- Acción explícita para marcar teoría como comprendida (30% del tema) -->
           <section class="card-elevated p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs text-slate-300">Aporte al progreso del tema: <strong class="text-slate-100">30%</strong></span>
+              <span class="text-xs text-slate-300">Aporte al capítulo: <strong class="text-slate-100">30%</strong></span>
               <span class="tag-chip ${tp.teoriaOk ? 'tag-green' : ''}">${tp.teoriaOk ? 'Comprendido' : 'Sin marcar'}</span>
             </div>
             <button
@@ -1177,27 +1387,106 @@
             </button>
             <button
               type="button"
-              class="btn-touch btn-secondary w-full"
+              class="btn-touch btn-amber w-full"
               data-action="switch-subtab"
-              data-subtab="ejercicios"
+              data-subtab="ejemplo"
             >
-              Ir a Ejercicios guiados (${tema.ejercicios.length}) →
+              Ver Ejemplo resuelto paso a paso →
             </button>
           </section>
         </div>
       `;
     }
 
-    // 2. Subpestaña: EJERCICIOS
+    // 2. PESTAÑA: EJEMPLO RESUELTO (SIEMPRE ANTES DE LOS EJERCICIOS)
+    if (ui.subtab === 'ejemplo') {
+      const ex = tema.ejemploResuelto;
+      if (ex) {
+        const exVisual = renderVisualAid({
+          svg: ex.svg || tema.svg,
+          imagen: ex.imagen || tema.imagen,
+          caption: ex.pieDiagrama || `Diagrama del ejemplo resuelto · ${ex.titulo}`,
+          alt: `Diagrama del ejemplo resuelto: ${ex.titulo}`
+        });
+
+        subtabContent = `
+          <div class="space-y-4">
+            <article class="card-surface p-4 sm:p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="tag-chip tag-amber">Ejemplo resuelto guiado</span>
+                <span class="text-xs font-mono text-slate-400">Antes de practicar</span>
+              </div>
+
+              <div>
+                <h2 class="text-base sm:text-lg font-bold text-slate-50">${escapeHtml(ex.titulo)}</h2>
+                <p class="text-sm text-slate-200 leading-relaxed mt-1.5">${escapeHtml(ex.enunciado)}</p>
+              </div>
+
+              ${exVisual}
+
+              <div class="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2">
+                <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Datos conocidos</div>
+                <ul class="space-y-1.5 text-sm text-slate-200 font-mono">
+                  ${ex.datos
+                    .map((d) => `<li class="flex items-start gap-2"><span class="text-sky-400">•</span><span>${escapeHtml(d)}</span></li>`)
+                    .join('')}
+                </ul>
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Desarrollo paso a paso</div>
+                <ol class="space-y-2.5 text-sm text-slate-200 leading-relaxed">
+                  ${ex.pasos
+                    .map(
+                      (paso, idx) => `
+                      <li class="flex items-start gap-2.5 rounded-xl bg-slate-900/60 border border-slate-800/80 p-3">
+                        <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-sky-500/20 text-sky-300 text-xs font-bold shrink-0 mt-0.5">${idx + 1}</span>
+                        <span>${escapeHtml(paso)}</span>
+                      </li>
+                    `
+                    )
+                    .join('')}
+                </ol>
+              </div>
+
+              <div class="result-highlight">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Resultado final</div>
+                <div class="text-sm sm:text-base font-mono font-bold mt-0.5">${escapeHtml(ex.resultadoFinal)}</div>
+              </div>
+            </article>
+
+            <button
+              type="button"
+              class="btn-touch btn-primary w-full"
+              data-action="switch-subtab"
+              data-subtab="ejercicios"
+            >
+              Ahora sí: resolver los Ejercicios (${tema.ejercicios.length}) →
+            </button>
+          </div>
+        `;
+      } else {
+        subtabContent = `
+          <div class="card-surface p-5 text-center space-y-3">
+            <p class="text-sm text-slate-300">Pasa directamente a practicar los ejercicios de este capítulo.</p>
+            <button type="button" class="btn-touch btn-primary" data-action="switch-subtab" data-subtab="ejercicios">
+              Ir a Ejercicios →
+            </button>
+          </div>
+        `;
+      }
+    }
+
+    // 3. PESTAÑA: EJERCICIOS
     if (ui.subtab === 'ejercicios') {
       subtabContent = `
         <div class="space-y-4">
           <div class="flex items-center justify-between text-xs text-slate-400 px-1">
             <span>Resueltos correctamente: <strong class="text-slate-100">${tp.resueltosEj}/${tp.totalEj}</strong></span>
-            <span>Valor total: <strong class="text-sky-400">50% del tema</strong></span>
+            <span>Valor total: <strong class="text-sky-400">50% del capítulo</strong></span>
           </div>
           ${tema.ejercicios
-            .map((ej, idx) => renderExerciseCard(curso.id, tema.id, ej, idx, 'topic'))
+            .map((ej, idx) => renderExerciseCard(curso.id, tema.id, ej, idx, 'topic', tema.svg))
             .join('')}
           <button
             type="button"
@@ -1205,13 +1494,13 @@
             data-action="switch-subtab"
             data-subtab="quiz"
           >
-            Continuar al Mini-Quiz de evaluación →
+            Cerrar capítulo con el Mini-Quiz →
           </button>
         </div>
       `;
     }
 
-    // 3. Subpestaña: MINI-QUIZ
+    // 4. PESTAÑA: MINI-QUIZ
     if (ui.subtab === 'quiz') {
       const selections = ui.quizSelections[tema.id] || {};
       const result = ui.quizResult[tema.id];
@@ -1221,8 +1510,8 @@
         <div class="space-y-4">
           <div class="card-surface p-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="text-sm font-bold text-slate-100">Mini-Quiz de comprensión (${tema.quiz.length} preguntas)</div>
-              <p class="text-xs text-slate-400 mt-0.5">Se aprueba con mínimo ${QUIZ_PASS_SCORE}% (aporta 20% al tema).</p>
+              <div class="text-sm font-bold text-slate-100">Mini-Quiz de cierre (${tema.quiz.length} preguntas)</div>
+              <p class="text-xs text-slate-400 mt-0.5">Se aprueba con mínimo ${QUIZ_PASS_SCORE}% (aporta 20% al capítulo).</p>
             </div>
             ${
               savedQuiz
@@ -1332,52 +1621,98 @@
                 : ''
             }
           </div>
-
-          ${
-            nextTema
-              ? `
-              <button
-                type="button"
-                class="btn-touch btn-secondary w-full"
-                data-action="open-tema"
-                data-curso-id="${curso.id}"
-                data-tema-id="${nextTema.id}"
-                data-subtab="teoria"
-              >
-                Siguiente tema: ${nextTema.numero}. ${escapeHtml(nextTema.titulo)} →
-              </button>
-            `
-              : ''
-          }
         </div>
       `;
     }
 
+    // Navegación tipo libro: Capítulo anterior / siguiente
+    const chapterNavFooter = `
+      <nav class="card-surface p-3 grid grid-cols-2 gap-2.5" aria-label="Navegación entre capítulos">
+        ${
+          prevTema
+            ? `
+            <button
+              id="btn-prev-chapter"
+              type="button"
+              class="btn-touch btn-secondary flex-col items-start py-2 px-3 text-left min-h-[56px]"
+              data-action="open-tema"
+              data-curso-id="${curso.id}"
+              data-tema-id="${prevTema.id}"
+              data-subtab="teoria"
+            >
+              <span class="text-[10px] uppercase tracking-wider text-slate-400">← Cap. anterior</span>
+              <span class="text-xs font-bold text-slate-100 line-clamp-1 w-full truncate">${prevTema.numero}. ${escapeHtml(prevTema.titulo)}</span>
+            </button>
+          `
+            : `
+            <button
+              type="button"
+              class="btn-touch btn-secondary flex-col items-start py-2 px-3 text-left min-h-[56px]"
+              data-action="open-curso"
+              data-curso-id="${curso.id}"
+            >
+              <span class="text-[10px] uppercase tracking-wider text-slate-400">← Índice</span>
+              <span class="text-xs font-bold text-slate-100 truncate w-full">${escapeHtml(curso.nombreCorto)}</span>
+            </button>
+          `
+        }
+
+        ${
+          nextTema
+            ? `
+            <button
+              id="btn-next-chapter"
+              type="button"
+              class="btn-touch btn-secondary flex-col items-end py-2 px-3 text-right min-h-[56px]"
+              data-action="open-tema"
+              data-curso-id="${curso.id}"
+              data-tema-id="${nextTema.id}"
+              data-subtab="teoria"
+            >
+              <span class="text-[10px] uppercase tracking-wider text-sky-400">Cap. siguiente →</span>
+              <span class="text-xs font-bold text-slate-100 line-clamp-1 w-full truncate">${nextTema.numero}. ${escapeHtml(nextTema.titulo)}</span>
+            </button>
+          `
+            : `
+            <button
+              type="button"
+              class="btn-touch btn-secondary flex-col items-end py-2 px-3 text-right min-h-[56px]"
+              data-action="open-curso"
+              data-curso-id="${curso.id}"
+            >
+              <span class="text-[10px] uppercase tracking-wider text-emerald-400">Fin del libro ✓</span>
+              <span class="text-xs font-bold text-slate-100 truncate w-full">Volver al índice</span>
+            </button>
+          `
+        }
+      </nav>
+    `;
+
     return `
       <div class="view-enter space-y-4">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2 focus-hide">
           <button
             type="button"
             class="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-400 hover:text-sky-300 py-1"
             data-action="open-curso"
             data-curso-id="${curso.id}"
           >
-            ← ${escapeHtml(curso.nombreCorto)}
+            ← Índice de ${escapeHtml(curso.nombreCorto)}
           </button>
-          <span class="text-xs font-mono font-bold text-slate-300">Tema ${tema.numero} · ${tp.total}%</span>
+          <span class="text-xs font-mono font-bold text-slate-300">Cap. ${tema.numero}/${curso.temas.length} · ${tp.total}%</span>
         </div>
 
         <section class="card-surface p-4 space-y-3">
           <div>
-            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400">${escapeHtml(curso.nombre)}</div>
+            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400">${escapeHtml(curso.nombre)} · Capítulo ${tema.numero}</div>
             <h1 class="text-lg sm:text-xl font-extrabold text-slate-50 mt-0.5">${escapeHtml(tema.titulo)}</h1>
           </div>
           <div class="progress-track">
             <div class="progress-fill ${tp.total === 100 ? 'progress-fill-green' : ''}" style="width:${tp.total}%"></div>
           </div>
 
-          <!-- Navegación segmentada del tema -->
-          <div class="segmented-bar" role="tablist" aria-label="Secciones del tema">
+          <!-- Navegación de 4 pestañas limpias del capítulo -->
+          <div class="segmented-bar segmented-bar-4" role="tablist" aria-label="Secciones del capítulo">
             <button
               type="button"
               role="tab"
@@ -1391,12 +1726,22 @@
             <button
               type="button"
               role="tab"
+              aria-selected="${ui.subtab === 'ejemplo'}"
+              class="segmented-btn ${ui.subtab === 'ejemplo' ? 'is-active' : ''}"
+              data-action="switch-subtab"
+              data-subtab="ejemplo"
+            >
+              Ejemplo
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected="${ui.subtab === 'ejercicios'}"
               class="segmented-btn ${ui.subtab === 'ejercicios' ? 'is-active' : ''}"
               data-action="switch-subtab"
               data-subtab="ejercicios"
             >
-              Ejercicios (${tp.resueltosEj}/${tp.totalEj})
+              Ejerc. ${tp.resueltosEj}/${tp.totalEj}
             </button>
             <button
               type="button"
@@ -1412,6 +1757,8 @@
         </section>
 
         ${subtabContent}
+
+        ${chapterNavFooter}
       </div>
     `;
   };
@@ -1481,12 +1828,12 @@
               <p class="text-sm text-slate-400">
                 ${
                   allErrors.length === 0
-                    ? 'Cuando cometas un error en algún ejercicio de los cursos, aparecerá automáticamente en esta bitácora.'
-                    : 'Excelente trabajo. Sigue practicando los ejercicios de tus cursos.'
+                    ? 'Cuando cometas un error en algún ejercicio de los libros, aparecerá automáticamente en esta bitácora.'
+                    : 'Excelente trabajo. Sigue practicando los capítulos de tus cursos.'
                 }
               </p>
               <button type="button" class="btn-touch btn-primary" data-action="go-nav" data-nav="cursos">
-                Ir a practicar cursos
+                Ir a los libros
               </button>
             </section>
           `
@@ -1502,7 +1849,7 @@
                       <article class="card-surface p-4 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <span class="text-xs font-mono text-sky-400">
-                            ${escapeHtml(ref.curso.nombreCorto)} · Tema ${ref.tema.numero}
+                            ${escapeHtml(ref.curso.nombreCorto)} · Cap. ${ref.tema.numero}
                           </span>
                           <span class="tag-chip ${entry.resueltoDespues ? 'tag-green' : 'tag-rose'}">
                             ${entry.resueltoDespues ? '✓ Superado' : `${entry.fallos} ${entry.fallos === 1 ? 'fallo' : 'fallos'}`}
@@ -1531,7 +1878,7 @@
                             data-tema-id="${ref.tema.id}"
                             data-subtab="ejercicios"
                           >
-                            Ir al tema
+                            Ir al capítulo
                           </button>
                           <button
                             type="button"
@@ -1546,7 +1893,7 @@
                       </article>
                       ${
                         isOpen
-                          ? renderExerciseCard(ref.curso.id, ref.tema.id, ref.ejercicio, ref.ejercicioIdx, 'error')
+                          ? renderExerciseCard(ref.curso.id, ref.tema.id, ref.ejercicio, ref.ejercicioIdx, 'error', ref.tema.svg)
                           : ''
                       }
                     </div>
@@ -1575,7 +1922,6 @@
           </p>
         </div>
 
-        <!-- Resumen ponderado global -->
         <section class="card-surface p-5 space-y-4">
           <div class="flex items-center justify-between">
             <div>
@@ -1617,9 +1963,8 @@
           </div>
         </section>
 
-        <!-- Desglose por materia -->
         <section class="card-surface p-4 sm:p-5 space-y-3.5">
-          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Avance por curso</h2>
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-400">Avance por libro</h2>
           <div class="space-y-3.5">
             ${cursos
               .map((c) => {
@@ -1633,7 +1978,7 @@
                         data-action="open-curso"
                         data-curso-id="${c.id}"
                       >
-                        ${escapeHtml(c.nombre)}
+                        ${escapeHtml(c.nombre)} (${p.totalTemas} cap.)
                       </button>
                       <span class="text-sm font-mono font-bold text-slate-200">${p.total}%</span>
                     </div>
@@ -1652,12 +1997,11 @@
           </div>
         </section>
 
-        <!-- Respaldo JSON offline-first -->
         <section class="card-elevated p-4 sm:p-5 space-y-3.5">
           <div>
             <h2 class="text-base font-bold text-slate-50">Respaldo local (.json)</h2>
             <p class="text-xs text-slate-300 leading-relaxed mt-1">
-              Tu avance se guarda automáticamente en este dispositivo (<code class="font-mono text-sky-300">localStorage</code>) sin conexión. Exporta un archivo <code class="font-mono text-amber-300">.json</code> para mover tu progreso entre celular y computadora.
+              Tu avance se guarda automáticamente en <code class="font-mono text-sky-300">localStorage</code> sin conexión. Exporta un archivo <code class="font-mono text-amber-300">.json</code> para mover tu progreso entre celular y computadora.
             </p>
           </div>
 
@@ -1699,7 +2043,7 @@
   };
 
   /* =========================================================================
-   * 10. RENDERIZADO PRINCIPAL Y DELEGACIÓN DE EVENTOS
+   * 11. RENDERIZADO PRINCIPAL Y DELEGACIÓN DE EVENTOS
    * ========================================================================= */
   const render = () => {
     if (!mainEl) return;
@@ -1726,12 +2070,12 @@
         break;
     }
 
-    // Limpiar bandera de recién enviado para que no fuerce apertura tras cambiar vista
     Object.values(ui.lastFeedback).forEach((fb) => {
       if (fb) fb.justSubmitted = false;
     });
 
     updateBottomNav();
+    syncReadingHeader();
   };
 
   // Delegación global de clics dentro de <main>
@@ -1742,23 +2086,19 @@
     const action = target.getAttribute('data-action');
 
     switch (action) {
-      case 'go-nav': {
-        const nav = target.getAttribute('data-nav');
-        navigate(nav || 'home');
+      case 'go-nav':
+        navigate(target.getAttribute('data-nav') || 'home');
         break;
-      }
-      case 'open-curso': {
-        const cursoId = target.getAttribute('data-curso-id');
-        navigate('curso', { cursoId });
+      case 'open-curso':
+        navigate('curso', { cursoId: target.getAttribute('data-curso-id') });
         break;
-      }
-      case 'open-tema': {
-        const cursoId = target.getAttribute('data-curso-id');
-        const temaId = target.getAttribute('data-tema-id');
-        const subtab = target.getAttribute('data-subtab') || 'teoria';
-        navigate('tema', { cursoId, temaId, subtab });
+      case 'open-tema':
+        navigate('tema', {
+          cursoId: target.getAttribute('data-curso-id'),
+          temaId: target.getAttribute('data-tema-id'),
+          subtab: target.getAttribute('data-subtab') || 'teoria'
+        });
         break;
-      }
       case 'resume-checkpoint': {
         const cp = appState.checkpoint;
         if (cp && findTema(cp.cursoId, cp.temaId)) {
@@ -1775,6 +2115,17 @@
           saveCheckpoint(ui.cursoId, ui.temaId, subtab, 0);
           render();
           window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        break;
+      }
+      case 'clear-search': {
+        const scope = target.getAttribute('data-scope');
+        if (scope === 'global') {
+          ui.globalSearch = '';
+          render();
+        } else if (scope === 'course') {
+          ui.courseSearch = '';
+          render();
         }
         break;
       }
@@ -1892,8 +2243,24 @@
     }
   });
 
-  // Guardar borrador de inputs numéricos al escribir y permitir enviar con Enter
+  // Búsqueda en vivo sin perder el foco del input móvil + borrador de ejercicios
   mainEl?.addEventListener('input', (event) => {
+    const searchEl = event.target.closest('[data-search-scope]');
+    if (searchEl) {
+      const scope = searchEl.getAttribute('data-search-scope');
+      if (scope === 'global') {
+        ui.globalSearch = searchEl.value;
+        const container = document.getElementById('global-cursos-results');
+        if (container) container.innerHTML = renderCursosListBody();
+      } else if (scope === 'course') {
+        ui.courseSearch = searchEl.value;
+        const curso = findCurso(ui.cursoId);
+        const container = document.getElementById('course-chapters-results');
+        if (container && curso) container.innerHTML = renderCourseChaptersBody(curso);
+      }
+      return;
+    }
+
     const inputEl = event.target.closest('[data-exercise-input]');
     if (!inputEl) return;
     const ejId = inputEl.getAttribute('data-exercise-input');
@@ -1910,15 +2277,21 @@
     submitBtn?.click();
   });
 
-  // Navegación inferior fija y botón de marca
+  // Navegación inferior fija, marca y Modo Enfoque
   document.querySelectorAll('#bottom-nav [data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const targetView = btn.getAttribute('data-nav');
-      navigate(targetView || 'home');
+      navigate(btn.getAttribute('data-nav') || 'home');
     });
   });
 
   document.getElementById('btn-brand-home')?.addEventListener('click', () => navigate('home'));
+
+  focusBtnEl?.addEventListener('click', () => {
+    setFocusMode(!ui.focusMode);
+    showToast(ui.focusMode ? 'Modo enfoque activado.' : 'Modo enfoque desactivado.', 'info');
+  });
+
+  exitFocusFabEl?.addEventListener('click', () => setFocusMode(false));
 
   // Importación de archivo JSON
   document.getElementById('input-import-json')?.addEventListener('change', (event) => {
@@ -1942,7 +2315,7 @@
   });
 
   /* =========================================================================
-   * 11. ESTADO OFFLINE / ONLINE E INSTALACIÓN PWA
+   * 12. ESTADO OFFLINE / ONLINE, INSTALACIÓN PWA Y ACTUALIZACIÓN DE SW
    * ========================================================================= */
   const syncNetworkBadge = () => {
     const badge = document.getElementById('network-badge');
@@ -1984,6 +2357,20 @@
     deferredInstallPrompt = null;
     installBtn.classList.add('hidden');
     installBtn.classList.remove('inline-flex');
+  });
+
+  // Banner de actualización de Service Worker
+  let pendingSwReg = null;
+  window.addEventListener('civilcucei:sw-update', (event) => {
+    pendingSwReg = event.detail;
+    document.getElementById('sw-update-banner')?.classList.remove('hidden');
+  });
+
+  document.getElementById('btn-sw-reload')?.addEventListener('click', () => {
+    if (pendingSwReg && pendingSwReg.waiting) {
+      pendingSwReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    window.location.reload();
   });
 
   // Inicialización
