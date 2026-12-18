@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es-MX" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="CivilCUCEI Study: PWA de estudio offline-first para Ingeniería Civil en el CUCEI (Universidad de Guadalajara). Mecánica de Sólidos I, Hidráulica I, Mecánica de Suelos I y Construcciones I." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CivilCUCEI" />
+
+  <title>CivilCUCEI Study — Ingeniería Civil UdeG</title>
+
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+
+  <!-- Tipografía técnica legible -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS vía CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+              mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+            },
+            colors: {
+              canvas: '#0b1120',
+              surface: '#111a2e',
+              elevated: '#18243d',
+              engblue: '#38bdf8',
+              engamber: '#f59e0b'
+            }
+          }
+        }
+      };
+    }
+  </script>
+
+  <!-- Estilos complementarios y tema oscuro offline-safe -->
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="bg-canvas text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <!-- Encabezado superior fijo -->
+  <header id="app-header" class="app-header sticky top-0 z-40">
+    <div class="app-shell flex items-center justify-between gap-3 py-3 px-4">
+      <button
+        id="btn-brand-home"
+        type="button"
+        class="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-xl"
+        aria-label="Ir al inicio de CivilCUCEI Study"
+      >
+        <img src="./icon.svg" alt="" width="34" height="34" class="w-8 h-8 rounded-lg shrink-0" />
+        <div class="leading-tight">
+          <div class="text-sm font-bold tracking-tight text-slate-50">CivilCUCEI <span class="text-amber-400">Study</span></div>
+          <div class="text-[11px] font-medium text-slate-400">Ingeniería Civil · UdeG</div>
+        </div>
+      </button>
+
+      <div class="flex items-center gap-2">
+        <button
+          id="btn-install-pwa"
+          type="button"
+          class="hidden items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition"
+        >
+          Instalar app
+        </button>
+        <span id="network-badge" class="status-pill" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="network-badge-text">En línea</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenedor principal renderizado dinámicamente -->
+  <main id="app-main" class="app-shell px-4 pt-4 pb-28 min-h-[calc(100dvh-120px)]" tabindex="-1">
+    <noscript>
+      <div class="card-surface p-6 text-center mt-8">
+        <h1 class="text-lg font-bold text-slate-100 mb-2">Se requiere JavaScript</h1>
+        <p class="text-sm text-slate-300">Activa JavaScript en tu navegador para utilizar CivilCUCEI Study y guardar tu progreso sin conexión.</p>
+      </div>
+    </noscript>
+  </main>
+
+  <!-- Notificaciones Toast -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Navegación inferior fija mobile-first -->
+  <nav id="bottom-nav" class="bottom-nav fixed bottom-0 inset-x-0 z-50" aria-label="Navegación principal">
+    <div class="app-shell grid grid-cols-4 gap-1 px-2 py-1.5">
+      <button id="nav-home" type="button" data-nav="home" class="nav-item" aria-current="page">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5"></path>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"></path>
+        </svg>
+        <span>Inicio</span>
+      </button>
+
+      <button id="nav-cursos" type="button" data-nav="cursos" class="nav-item">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          <line x1="9" y1="7" x2="16" y2="7"></line>
+          <line x1="9" y1="11" x2="14" y2="11"></line>
+        </svg>
+        <span>Cursos</span>
+      </button>
+
+      <button id="nav-errores" type="button" data-nav="errores" class="nav-item relative">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 9v4"></path>
+          <path d="M12 17h.01"></path>
+          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+        </svg>
+        <span>Repaso</span>
+        <span id="nav-error-badge" class="nav-badge hidden" aria-label="Errores pendientes">0</span>
+      </button>
+
+      <button id="nav-progreso" type="button" data-nav="progreso" class="nav-item">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="20" x2="18" y2="10"></line>
+          <line x1="12" y1="20" x2="12" y2="4"></line>
+          <line x1="6" y1="20" x2="6" y2="14"></line>
+        </svg>
+        <span>Progreso</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Input oculto para importar respaldo JSON -->
+  <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
+
+  <!-- Módulos de contenido de los 4 cursos (exponen en window.CURSOS) -->
+  <script>window.CURSOS = [];</script>
+  <script src="./data/solidos.js"></script>
+  <script src="./data/hidraulica.js"></script>
+  <script src="./data/suelos.js"></script>
+  <script src="./data/construcciones.js"></script>
+
+  <!-- Motor principal de la aplicación -->
+  <script src="./app.js"></script>
+
+  <!-- Registro de Service Worker offline-first -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './' })
+          .then((reg) => {
+            window.__swRegistration = reg;
+          })
+          .catch((err) => {
+            console.warn('No se pudo registrar el Service Worker:', err);
+          });
+      });
+    }
+  </script>
+</body>
+</html>
