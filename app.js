@@ -536,6 +536,12 @@
     StorageService.save(state);
   };
 
+  const scrollToTop = () => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  };
+
   const applyReadingMode = () => {
     document.body.classList.toggle('reading-mode', Boolean(state.modoLectura));
     if (dom.btnReadingMode) {
@@ -552,6 +558,8 @@
 
     if (dom.hudStreakVal) dom.hudStreakVal.textContent = String(state.racha.actual);
     if (dom.hudXpVal) dom.hudXpVal.textContent = `${state.xp.hoy}/${state.metaDiaria} XP`;
+
+    document.body.classList.toggle('hearts-enabled', Boolean(state.vidasActivas));
 
     if (dom.hudHearts && dom.hudHeartsVal) {
       dom.hudHearts.classList.toggle('hidden', !state.vidasActivas);
@@ -665,14 +673,144 @@
   };
 
   /* ---------- VISTA: RUTA DE APRENDIZAJE ---------- */
+  const buildRutaMainAreaHtml = (curso) => {
+    const theme = getTheme(curso.id);
+    const cursoProg = calcCursoProgress(curso, state);
+    const trimmedQuery = ui.searchQuery.trim();
+
+    if (trimmedQuery) {
+      const matches = searchChapters(trimmedQuery);
+      if (!matches.length) {
+        return `
+          <div class="card" style="text-align:center;">
+            <p class="section-title" style="font-size:1.15rem;margin-bottom:6px;">Sin resultados para "${escapeHtml(trimmedQuery)}"</p>
+            <p class="section-subtitle">Prueba con palabras como "Mohr", "Bernoulli", "Darcy", "Proctor" o "cimbra".</p>
+          </div>
+        `;
+      }
+      return `
+        <p class="section-subtitle" style="margin-bottom:10px;">${matches.length} capítulo${matches.length === 1 ? '' : 's'} encontrado${matches.length === 1 ? '' : 's'}</p>
+        <div class="search-results-list">
+          ${matches
+            .map(({ curso: mc, tema: mt }) => {
+              const mth = getTheme(mc.id);
+              const mp = calcTemaProgress(mt, state);
+              return `
+                <button type="button" class="search-result-item" data-open-lesson="${escapeHtml(mc.id)}|${escapeHtml(mt.id)}">
+                  <div>
+                    <div class="lesson-tag-row" style="margin-bottom:4px;">
+                      <span class="pill ${mth.pillClass}">${escapeHtml(mth.shortLabel)}</span>
+                      <span class="pill">Cap. ${mt.numero}</span>
+                    </div>
+                    <div class="path-node-title" style="text-align:left;">${escapeHtml(mt.titulo)}</div>
+                    <div class="path-node-meta" style="text-align:left;">${mp.total}% ponderado · Teoría ${mp.teoriaOk ? '✓' : '—'} · Ej. ${mp.resueltosEj}/${mp.totalEj} · Quiz ${mp.quizOk ? '✓' : '—'}</div>
+                  </div>
+                  <span class="pill ${mp.completado ? 'pill-gold' : ''}">${mp.total}%</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+
+    const temas = curso.temas || [];
+    let currentIdx = temas.findIndex((t) => !calcTemaProgress(t, state).completado);
+    if (currentIdx === -1) currentIdx = temas.length - 1;
+
+    const nodesHtml = temas
+      .map((tema, idx) => {
+        const p = calcTemaProgress(tema, state);
+        const status = p.completado
+          ? 'status-completed'
+          : idx === currentIdx
+            ? 'status-current'
+            : 'status-pending';
+        const offset = PATH_OFFSETS[idx % PATH_OFFSETS.length];
+
+        const nodeIcon = p.completado
+          ? `<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true"><path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5Z"/></svg>`
+          : idx === currentIdx
+            ? `<svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"/></svg>`
+            : `<span style="font-size:1.35rem;font-weight:900;">${tema.numero}</span>`;
+
+        const connector =
+          idx > 0
+            ? `<div class="path-connector ${calcTemaProgress(temas[idx - 1], state).completado ? 'completed' : ''}" style="--node-color:${theme.color};"></div>`
+            : '';
+
+        return `
+          ${connector}
+          <div class="path-node-wrap" style="--node-offset:${offset}px;">
+            <button type="button" class="path-node-btn ${status}"
+              style="--node-color:${theme.color};--node-dark:${theme.dark};--node-ring:${theme.ring};"
+              data-open-lesson="${escapeHtml(curso.id)}|${escapeHtml(tema.id)}"
+              aria-label="Capítulo ${tema.numero}: ${escapeHtml(tema.titulo)} (${p.total}% completado)">
+              ${nodeIcon}
+              <span class="path-node-badge">C${tema.numero}</span>
+            </button>
+            <div class="path-node-label">
+              <div class="path-node-title">${escapeHtml(tema.titulo)}</div>
+              <div class="path-node-meta">${p.total}% · Ej ${p.resueltosEj}/${p.totalEj} · Teoría ${p.teoriaOk ? '✓' : '○'} · Quiz ${p.quizOk ? '✓' : '○'}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const biblioShort = Array.isArray(curso.bibliografia) && curso.bibliografia.length
+      ? curso.bibliografia.slice(0, 2).join(' · ')
+      : '';
+
+    return `
+      <section class="subject-hero" style="--hero-color:${theme.color};--hero-dark:${theme.dark};">
+        <div class="subject-hero-info">
+          <div class="subject-hero-eyebrow">${escapeHtml(curso.codigo || 'CUCEI')} · ${escapeHtml(curso.semestre || 'Ingeniería Civil')}</div>
+          <h1 class="subject-hero-title">${escapeHtml(curso.nombre)}</h1>
+          <p class="subject-hero-desc">${escapeHtml(curso.descripcion || biblioShort)}</p>
+          <div class="subject-hero-progress">
+            <div class="subject-hero-bar">
+              <div class="subject-hero-bar-fill" style="width:${cursoProg.total}%"></div>
+            </div>
+            <div class="subject-hero-meta">
+              ${cursoProg.total}% ponderado (50/30/20) · ${cursoProg.temasCompletados}/${cursoProg.totalTemas} capítulos al 100%
+            </div>
+          </div>
+        </div>
+        <div class="subject-hero-actions">
+          <button type="button" class="btn-3d btn-hero-white btn-sm" data-quick-practice-curso="${escapeHtml(curso.id)}">
+            Práctica rápida
+          </button>
+        </div>
+      </section>
+
+      <section class="path-track" aria-label="Ruta vertical de capítulos">
+        ${nodesHtml}
+      </section>
+    `;
+  };
+
+  const bindRutaContentEvents = (container) => {
+    if (!container) return;
+    container.querySelectorAll('[data-open-lesson]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [cursoId, temaId] = btn.getAttribute('data-open-lesson').split('|');
+        openLesson(cursoId, temaId);
+      });
+    });
+
+    container.querySelectorAll('[data-quick-practice-curso]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        startCoursePractice(btn.getAttribute('data-quick-practice-curso'));
+      });
+    });
+  };
+
   const renderRutaView = () => {
     const cursos = getCursos();
     const curso = findCurso(ui.selectedCursoId) || cursos[0];
-    const theme = getTheme(curso.id);
-    const cursoProg = calcCursoProgress(curso, state);
     const dailyPct = Math.min(100, Math.round((state.xp.hoy / state.metaDiaria) * 100));
 
-    // Checkpoint banner
     let checkpointHtml = '';
     if (state.checkpoint) {
       const cpCurso = findCurso(state.checkpoint.cursoId);
@@ -693,7 +831,6 @@
       }
     }
 
-    // Subject chips (4 materias CUCEI)
     const chipsHtml = cursos
       .map((c) => {
         const th = getTheme(c.id);
@@ -709,123 +846,6 @@
         `;
       })
       .join('');
-
-    // Search results or vertical path
-    let mainAreaHtml = '';
-    const trimmedQuery = ui.searchQuery.trim();
-
-    if (trimmedQuery) {
-      const matches = searchChapters(trimmedQuery);
-      if (!matches.length) {
-        mainAreaHtml = `
-          <div class="card" style="text-align:center;">
-            <p class="section-title" style="font-size:1.15rem;margin-bottom:6px;">Sin resultados para "${escapeHtml(trimmedQuery)}"</p>
-            <p class="section-subtitle">Prueba con palabras como "Mohr", "Bernoulli", "Darcy", "Proctor" o "cimbra".</p>
-          </div>
-        `;
-      } else {
-        mainAreaHtml = `
-          <p class="section-subtitle" style="margin-bottom:10px;">${matches.length} capítulo${matches.length === 1 ? '' : 's'} encontrado${matches.length === 1 ? '' : 's'}</p>
-          <div class="search-results-list">
-            ${matches
-              .map(({ curso: mc, tema: mt }) => {
-                const mth = getTheme(mc.id);
-                const mp = calcTemaProgress(mt, state);
-                return `
-                  <button type="button" class="search-result-item" data-open-lesson="${escapeHtml(mc.id)}|${escapeHtml(mt.id)}">
-                    <div>
-                      <div class="lesson-tag-row" style="margin-bottom:4px;">
-                        <span class="pill ${mth.pillClass}">${escapeHtml(mth.shortLabel)}</span>
-                        <span class="pill">Cap. ${mt.numero}</span>
-                      </div>
-                      <div class="path-node-title" style="text-align:left;">${escapeHtml(mt.titulo)}</div>
-                      <div class="path-node-meta" style="text-align:left;">${mp.total}% ponderado · Teoría ${mp.teoriaOk ? '✓' : '—'} · Ej. ${mp.resueltosEj}/${mp.totalEj} · Quiz ${mp.quizOk ? '✓' : '—'}</div>
-                    </div>
-                    <span class="pill ${mp.completado ? 'pill-gold' : ''}">${mp.total}%</span>
-                  </button>
-                `;
-              })
-              .join('')}
-          </div>
-        `;
-      }
-    } else {
-      // Determine current node (first incomplete chapter)
-      const temas = curso.temas || [];
-      let currentIdx = temas.findIndex((t) => !calcTemaProgress(t, state).completado);
-      if (currentIdx === -1) currentIdx = temas.length - 1;
-
-      const nodesHtml = temas
-        .map((tema, idx) => {
-          const p = calcTemaProgress(tema, state);
-          const status = p.completado
-            ? 'status-completed'
-            : idx === currentIdx
-              ? 'status-current'
-              : 'status-pending';
-          const offset = PATH_OFFSETS[idx % PATH_OFFSETS.length];
-
-          const nodeIcon = p.completado
-            ? `<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true"><path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5Z"/></svg>`
-            : idx === currentIdx
-              ? `<svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"/></svg>`
-              : `<span style="font-size:1.35rem;font-weight:900;">${tema.numero}</span>`;
-
-          const connector =
-            idx > 0
-              ? `<div class="path-connector ${calcTemaProgress(temas[idx - 1], state).completado ? 'completed' : ''}" style="--node-color:${theme.color};"></div>`
-              : '';
-
-          return `
-            ${connector}
-            <div class="path-node-wrap" style="--node-offset:${offset}px;">
-              <button type="button" class="path-node-btn ${status}"
-                style="--node-color:${theme.color};--node-dark:${theme.dark};--node-ring:${theme.ring};"
-                data-open-lesson="${escapeHtml(curso.id)}|${escapeHtml(tema.id)}"
-                aria-label="Capítulo ${tema.numero}: ${escapeHtml(tema.titulo)} (${p.total}% completado)">
-                ${nodeIcon}
-                <span class="path-node-badge">C${tema.numero}</span>
-              </button>
-              <div class="path-node-label">
-                <div class="path-node-title">${escapeHtml(tema.titulo)}</div>
-                <div class="path-node-meta">${p.total}% · Ej ${p.resueltosEj}/${p.totalEj} · Teoría ${p.teoriaOk ? '✓' : '○'} · Quiz ${p.quizOk ? '✓' : '○'}</div>
-              </div>
-            </div>
-          `;
-        })
-        .join('');
-
-      const biblioShort = Array.isArray(curso.bibliografia) && curso.bibliografia.length
-        ? curso.bibliografia.slice(0, 2).join(' · ')
-        : '';
-
-      mainAreaHtml = `
-        <section class="subject-hero" style="--hero-color:${theme.color};--hero-dark:${theme.dark};">
-          <div class="subject-hero-info">
-            <div class="subject-hero-eyebrow">${escapeHtml(curso.codigo || 'CUCEI')} · ${escapeHtml(curso.semestre || 'Ingeniería Civil')}</div>
-            <h1 class="subject-hero-title">${escapeHtml(curso.nombre)}</h1>
-            <p class="subject-hero-desc">${escapeHtml(curso.descripcion || biblioShort)}</p>
-            <div class="subject-hero-progress">
-              <div class="subject-hero-bar">
-                <div class="subject-hero-bar-fill" style="width:${cursoProg.total}%"></div>
-              </div>
-              <div class="subject-hero-meta">
-                ${cursoProg.total}% ponderado (50/30/20) · ${cursoProg.temasCompletados}/${cursoProg.totalTemas} capítulos al 100%
-              </div>
-            </div>
-          </div>
-          <div class="subject-hero-actions">
-            <button type="button" class="btn-3d btn-hero-white btn-sm" data-quick-practice-curso="${escapeHtml(curso.id)}">
-              Práctica rápida
-            </button>
-          </div>
-        </section>
-
-        <section class="path-track" aria-label="Ruta vertical de capítulos">
-          ${nodesHtml}
-        </section>
-      `;
-    }
 
     dom.viewRoot.innerHTML = `
       <section class="daily-goal-card">
@@ -850,41 +870,51 @@
           <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
         <input type="search" class="search-input" id="chapter-search-input"
-          placeholder="Buscar en los 44 capítulos o fórmulas..."
+          placeholder="Buscar capítulo o fórmula (44 temas)..."
           value="${escapeHtml(ui.searchQuery)}" aria-label="Buscar capítulos">
-        ${ui.searchQuery ? `<button type="button" class="search-clear-btn" id="btn-search-clear" aria-label="Limpiar búsqueda">✕</button>` : ''}
+        <button type="button" class="search-clear-btn ${ui.searchQuery ? '' : 'hidden'}" id="btn-search-clear" aria-label="Limpiar búsqueda">✕</button>
       </div>
 
       <div class="subject-strip" role="tablist" aria-label="Cursos de Ingeniería Civil">
         ${chipsHtml}
       </div>
 
-      ${mainAreaHtml}
+      <div id="ruta-content">
+        ${buildRutaMainAreaHtml(curso)}
+      </div>
     `;
 
-    bindRutaEvents();
+    bindRutaEvents(curso);
   };
 
-  const bindRutaEvents = () => {
+  const bindRutaEvents = (curso) => {
     const searchInput = document.getElementById('chapter-search-input');
+    const clearBtn = document.getElementById('btn-search-clear');
+    const rutaContent = document.getElementById('ruta-content');
+
+    const updateSearchContent = () => {
+      if (clearBtn) clearBtn.classList.toggle('hidden', !ui.searchQuery);
+      if (rutaContent) {
+        rutaContent.innerHTML = buildRutaMainAreaHtml(curso);
+        bindRutaContentEvents(rutaContent);
+      }
+    };
+
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         ui.searchQuery = e.target.value;
-        const pos = searchInput.selectionStart;
-        renderRutaView();
-        const nextInput = document.getElementById('chapter-search-input');
-        if (nextInput) {
-          nextInput.focus();
-          if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
-        }
+        updateSearchContent();
       });
     }
 
-    const clearBtn = document.getElementById('btn-search-clear');
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
         ui.searchQuery = '';
-        renderRutaView();
+        if (searchInput) {
+          searchInput.value = '';
+          searchInput.focus();
+        }
+        updateSearchContent();
       });
     }
 
@@ -896,22 +926,18 @@
       });
     });
 
-    dom.viewRoot.querySelectorAll('[data-open-lesson]').forEach((btn) => {
+    dom.viewRoot.querySelectorAll('.checkpoint-banner [data-open-lesson]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [cursoId, temaId] = btn.getAttribute('data-open-lesson').split('|');
         openLesson(cursoId, temaId);
       });
     });
 
-    dom.viewRoot.querySelectorAll('[data-quick-practice-curso]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        startCoursePractice(btn.getAttribute('data-quick-practice-curso'));
-      });
-    });
-
     dom.viewRoot.querySelectorAll('[data-quick-practice-global]').forEach((btn) => {
       btn.addEventListener('click', () => startGlobalPractice());
     });
+
+    bindRutaContentEvents(rutaContent);
   };
 
   /* ---------- VISTA: LECCIÓN / CAPÍTULO (Libro Virtual + Gamificación 50/30/20) ---------- */
@@ -923,7 +949,7 @@
     ui.view = 'leccion';
     recordCheckpoint(cursoId, temaId);
     render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToTop();
   };
 
   const renderLessonView = () => {
@@ -1146,6 +1172,7 @@
     document.getElementById('btn-lesson-back')?.addEventListener('click', () => {
       ui.view = 'ruta';
       render();
+      scrollToTop();
     });
 
     document.getElementById('btn-toggle-teoria')?.addEventListener('click', () => {
@@ -2274,6 +2301,7 @@
       ui.view = 'ruta';
       ui.searchQuery = '';
       render();
+      scrollToTop();
     });
 
     dom.btnReadingMode?.addEventListener('click', () => {
@@ -2287,6 +2315,7 @@
     dom.btnHeaderSettings?.addEventListener('click', () => {
       ui.view = 'ajustes';
       render();
+      scrollToTop();
     });
 
     dom.hudStreakBtn?.addEventListener('click', () => {
@@ -2296,18 +2325,20 @@
     dom.hudXpBtn?.addEventListener('click', () => {
       ui.view = 'ajustes';
       render();
+      scrollToTop();
     });
 
     dom.hudHeartsBtn?.addEventListener('click', () => {
       ui.view = 'ajustes';
       render();
+      scrollToTop();
     });
 
     dom.navItems.forEach((btn) => {
       btn.addEventListener('click', () => {
         ui.view = btn.getAttribute('data-nav');
         render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        scrollToTop();
       });
     });
 
@@ -2382,16 +2413,28 @@
 
   const registerServiceWorker = () => {
     if (!('serviceWorker' in navigator)) return;
+
+    // Si un nuevo Service Worker toma el control tras actualizar, recargar una sola vez
+    // para evitar mezclar HTML antiguo con app.js nuevo en dispositivos móviles.
+    let reloadedForSw = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloadedForSw) return;
+      reloadedForSw = true;
+      window.location.reload();
+    });
+
     window.addEventListener('load', () => {
       navigator.serviceWorker
         .register('./sw.js')
         .then((reg) => {
+          reg.update().catch(() => {});
           reg.addEventListener('updatefound', () => {
             const nextWorker = reg.installing;
             if (!nextWorker) return;
             nextWorker.addEventListener('statechange', () => {
               if (nextWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                showToast('Nueva versión lista. Recarga para actualizar.');
+                nextWorker.postMessage({ type: 'SKIP_WAITING' });
               }
             });
           });
@@ -2401,6 +2444,15 @@
   };
 
   const init = () => {
+    // Defensa contra caché HTML vieja de v3 en móvil: si falta #view-root, recargar una vez
+    if (!dom.viewRoot) {
+      if (!sessionStorage.getItem('civilcucei_shell_reload')) {
+        sessionStorage.setItem('civilcucei_shell_reload', '1');
+        window.location.reload();
+      }
+      return;
+    }
+    sessionStorage.removeItem('civilcucei_shell_reload');
     bindGlobalEvents();
     render();
     registerServiceWorker();
