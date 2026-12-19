@@ -1,6 +1,6 @@
-/* CivilCUCEI Study — Service Worker offline-first v4.1.0 */
-const CACHE_NAME = 'civil-cucei-v4.1.0';
-const RUNTIME_CACHE = 'civil-cucei-runtime-v4.1.0';
+/* CivilCUCEI Study — Service Worker offline-first v4.5 */
+const CACHE_NAME = 'civil-cucei-v4.5';
+const RUNTIME_CACHE = 'civil-cucei-runtime-v4.5';
 
 const CORE_ASSETS = [
   './',

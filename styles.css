@@ -1194,6 +1194,12 @@ h1, h2, h3, h4, p {
   margin: 0;
 }
 
+.lesson-section > p {
+  white-space: pre-line;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+
 .formulas-stack {
   display: flex;
   flex-direction: column;
@@ -1207,6 +1213,8 @@ h1, h2, h3, h4, p {
   border-radius: 14px;
   padding: 13px 16px;
   color: var(--text-strong);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .formula-name {
@@ -1220,29 +1228,38 @@ h1, h2, h3, h4, p {
 
 .formula-expr {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 1.02rem;
+  font-size: 0.98rem;
   font-weight: 800;
   color: var(--text-strong);
   background: var(--bg);
   border: 1.5px solid var(--border);
   border-radius: 10px;
-  padding: 8px 12px;
+  padding: 10px 12px;
   margin: 6px 0;
+  white-space: pre;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
 }
 
 .formula-vars {
   font-size: 0.88rem;
   font-weight: 700;
   color: var(--text);
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+  white-space: pre-line;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .formula-eng {
-  font-size: 0.82rem;
+  font-size: 0.83rem;
   font-weight: 700;
   color: var(--blue-dark);
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+  white-space: pre-line;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .trampa-note {
@@ -1250,10 +1267,13 @@ h1, h2, h3, h4, p {
   background: var(--red-soft);
   border: 2px solid var(--red);
   border-radius: 14px;
-  padding: 12px 15px;
+  padding: 14px 16px;
   font-size: 0.92rem;
   font-weight: 700;
   color: #8F1515;
+  white-space: pre-line;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .lab-note {
@@ -1261,10 +1281,13 @@ h1, h2, h3, h4, p {
   background: var(--blue-soft);
   border: 2px solid var(--blue);
   border-radius: 14px;
-  padding: 12px 15px;
+  padding: 14px 16px;
   font-size: 0.92rem;
   font-weight: 700;
   color: #0D5E87;
+  white-space: pre-line;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .theory-ack-row {
