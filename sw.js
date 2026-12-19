@@ -1,6 +1,6 @@
-/* CivilCUCEI Study — Service Worker offline-first v3.0.0 */
-const CACHE_NAME = 'civilcucei-study-v3.0.0';
-const RUNTIME_CACHE = 'civilcucei-runtime-v3.0.0';
+/* CivilCUCEI Study — Service Worker offline-first v4.0.0 */
+const CACHE_NAME = 'civil-cucei-v4.0.0';
+const RUNTIME_CACHE = 'civil-cucei-runtime-v4.0.0';
 
 const CORE_ASSETS = [
   './',
@@ -41,7 +41,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Recursos del mismo origen (shell, data/, img/): cache-first con actualización en segundo plano
+  // Recursos del mismo origen (shell, data/, img/): cache-first con revalidación en segundo plano
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
@@ -62,7 +62,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Recursos externos CDN (Tailwind, Google Fonts): cache-first para uso sin internet
+  // Recursos externos (Google Fonts): cache-first para uso sin internet
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) return cachedResponse;
