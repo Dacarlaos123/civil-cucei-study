@@ -99,7 +99,7 @@
    * ========================================================================= */
   const createEmptyState = () => ({
     schemaVersion: SCHEMA_VERSION,
-    updatedAt: new Date().toISOString(),
+    updatedAt: null,
     teoriaComprendida: {},
     ejerciciosResueltos: {},
     quizzes: {},
@@ -115,10 +115,21 @@
 
   const StorageService = (() => {
     let cloudAdapter = null;
+    let bridgeHooks = {
+      getState: null,
+      applyRemoteState: null,
+      notifyCloudStatus: null,
+      showToast: null
+    };
 
     const sanitizeState = (raw) => {
       const base = createEmptyState();
       if (!raw || typeof raw !== 'object') return base;
+
+      const prog = raw.progreso && typeof raw.progreso === 'object' ? raw.progreso : {};
+      const teoriaRaw = raw.teoriaComprendida || prog.teoriaComprendida;
+      const ejRaw = raw.ejerciciosResueltos || prog.ejerciciosResueltos;
+      const quizRaw = raw.quizzes || prog.quizzes;
 
       const today = getTodayStr();
       const rawRacha = raw.racha && typeof raw.racha === 'object' ? raw.racha : {};
@@ -143,18 +154,18 @@
 
       return {
         schemaVersion: SCHEMA_VERSION,
-        updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
+        updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
         teoriaComprendida:
-          raw.teoriaComprendida && typeof raw.teoriaComprendida === 'object'
-            ? { ...raw.teoriaComprendida }
+          teoriaRaw && typeof teoriaRaw === 'object'
+            ? { ...teoriaRaw }
             : {},
         ejerciciosResueltos:
-          raw.ejerciciosResueltos && typeof raw.ejerciciosResueltos === 'object'
-            ? { ...raw.ejerciciosResueltos }
+          ejRaw && typeof ejRaw === 'object'
+            ? { ...ejRaw }
             : {},
         quizzes:
-          raw.quizzes && typeof raw.quizzes === 'object'
-            ? { ...raw.quizzes }
+          quizRaw && typeof quizRaw === 'object'
+            ? { ...quizRaw }
             : {},
         errores:
           raw.errores && typeof raw.errores === 'object'
@@ -181,6 +192,14 @@
       };
     };
 
+    const hasLocalData = () => {
+      try {
+        return localStorage.getItem(STORAGE_KEY) !== null;
+      } catch (_) {
+        return false;
+      }
+    };
+
     const load = () => {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -192,14 +211,16 @@
       }
     };
 
-    const save = (st) => {
-      st.updatedAt = new Date().toISOString();
+    const save = (st, opts = {}) => {
+      if (!opts.preserveUpdatedAt || !st.updatedAt) {
+        st.updatedAt = new Date().toISOString();
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(st));
       } catch (err) {
         console.error('Error guardando en localStorage:', err);
       }
-      if (cloudAdapter && typeof cloudAdapter.save === 'function') {
+      if (!opts.skipCloud && cloudAdapter && typeof cloudAdapter.save === 'function') {
         Promise.resolve(cloudAdapter.save(st)).catch((e) =>
           console.warn('Error en cloudAdapter:', e)
         );
@@ -238,7 +259,8 @@
         'teoriaComprendida' in candidate ||
         'ejerciciosResueltos' in candidate ||
         'quizzes' in candidate ||
-        'errores' in candidate;
+        'errores' in candidate ||
+        'progreso' in candidate;
       if (!hasKnownKeys) {
         throw new Error('El archivo no corresponde a un respaldo válido de CivilCUCEI Study.');
       }
@@ -249,7 +271,31 @@
       cloudAdapter = adapter;
     };
 
-    return { load, save, exportBackup, parseBackup, setCloudAdapter, createEmptyState };
+    const registerBridgeHooks = (hooks) => {
+      bridgeHooks = { ...bridgeHooks, ...hooks };
+    };
+
+    return {
+      load,
+      save,
+      hasLocalData,
+      sanitizeState,
+      exportBackup,
+      parseBackup,
+      setCloudAdapter,
+      createEmptyState,
+      registerBridgeHooks,
+      getState: () => (bridgeHooks.getState ? bridgeHooks.getState() : load()),
+      applyRemoteState: (rawRemote) => {
+        if (bridgeHooks.applyRemoteState) bridgeHooks.applyRemoteState(rawRemote);
+      },
+      notifyCloudStatus: (info) => {
+        if (bridgeHooks.notifyCloudStatus) bridgeHooks.notifyCloudStatus(info);
+      },
+      showToast: (msg, type) => {
+        if (bridgeHooks.showToast) bridgeHooks.showToast(msg, type);
+      }
+    };
   })();
 
   window.CivilCUCEIStorage = StorageService;
@@ -446,7 +492,14 @@
     searchQuery: '',
     resetArmed: false,
     resetTimer: null,
-    session: null // sesión activa en #practice-overlay
+    session: null, // sesión activa en #practice-overlay
+    cloud: {
+      status: navigator.onLine ? 'signed_out' : 'offline',
+      label: navigator.onLine ? 'Sin sesión' : 'Sin conexión',
+      user: null,
+      lastSyncedAt: null,
+      error: null
+    }
   };
 
   const dom = {
@@ -455,6 +508,8 @@
     hudXpVal: document.getElementById('hud-xp-val'),
     hudHearts: document.getElementById('hud-hearts'),
     hudHeartsVal: document.getElementById('hud-hearts-val'),
+    hudSyncBtn: document.getElementById('hud-sync-btn'),
+    hudSyncLabel: document.getElementById('hud-sync-label'),
     btnBrandHome: document.getElementById('btn-brand-home'),
     btnReadingMode: document.getElementById('btn-reading-mode'),
     btnHeaderSettings: document.getElementById('btn-header-settings'),
@@ -492,6 +547,41 @@
       el.remove();
     }, 3000);
   };
+
+  const updateCloudIndicator = () => {
+    const c = ui.cloud || { status: 'signed_out', label: 'Sin sesión' };
+    if (dom.hudSyncBtn) {
+      dom.hudSyncBtn.setAttribute('data-status', c.status || 'signed_out');
+      const userHint = c.user && c.user.email ? ` (${c.user.email})` : '';
+      dom.hudSyncBtn.title = `Nube: ${c.label}${userHint}`;
+    }
+    if (dom.hudSyncLabel) {
+      dom.hudSyncLabel.textContent = c.label || 'Sin sesión';
+    }
+  };
+
+  StorageService.registerBridgeHooks({
+    getState: () => state,
+    applyRemoteState: (rawRemote) => {
+      state = StorageService.sanitizeState(rawRemote);
+      StorageService.save(state, { skipCloud: true, preserveUpdatedAt: true });
+      if (!ui.session) {
+        render();
+      } else {
+        updateHUD();
+      }
+    },
+    notifyCloudStatus: (info) => {
+      if (info && typeof info === 'object') {
+        ui.cloud = { ...ui.cloud, ...info };
+      }
+      updateCloudIndicator();
+      if (ui.view === 'ajustes' && !ui.session) {
+        renderAjustesView();
+      }
+    },
+    showToast
+  });
 
   const touchStudyActivity = () => {
     const today = getTodayStr();
@@ -580,6 +670,7 @@
     });
 
     applyReadingMode();
+    updateCloudIndicator();
   };
 
   /* =========================================================================
@@ -1447,15 +1538,85 @@
       })
       .join('');
 
+    const cloud = ui.cloud || { status: 'signed_out', label: 'Sin sesión', user: null, lastSyncedAt: null, error: null };
+    const cloudPillClass =
+      cloud.status === 'synced'
+        ? 'pill-green'
+        : cloud.status === 'syncing'
+          ? 'pill-blue'
+          : cloud.status === 'offline'
+            ? 'pill-amber'
+            : cloud.status === 'error'
+              ? 'pill-red'
+              : '';
+    const lastSyncText = cloud.lastSyncedAt
+      ? new Date(cloud.lastSyncedAt).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })
+      : null;
+    const isBusy = cloud.status === 'syncing';
+    const userInitial = cloud.user && (cloud.user.displayName || cloud.user.email)
+      ? String(cloud.user.displayName || cloud.user.email).trim().charAt(0).toUpperCase()
+      : 'G';
+
+    const cloudCardHtml = `
+      <section class="card" id="cloud-sync-card">
+        <div class="cloud-card-head">
+          <h2 class="lesson-section-title">Sincronización en la nube</h2>
+          <span class="pill ${cloudPillClass}">${escapeHtml(cloud.label || 'Sin sesión')}</span>
+        </div>
+        <p class="section-subtitle" style="margin:0;">
+          Tu progreso siempre se guarda primero en este dispositivo (<code>localStorage</code>) y se sincroniza automáticamente con Cloud Firestore al iniciar sesión con Google.
+        </p>
+
+        ${cloud.user ? `
+          <div class="cloud-user-row">
+            ${cloud.user.photoURL
+              ? `<img src="${escapeHtml(cloud.user.photoURL)}" alt="" class="cloud-avatar" referrerpolicy="no-referrer">`
+              : `<span class="cloud-avatar" aria-hidden="true">${escapeHtml(userInitial)}</span>`}
+            <div class="cloud-user-meta">
+              <div class="cloud-user-name">${escapeHtml(cloud.user.displayName || 'Estudiante CUCEI')}</div>
+              <div class="cloud-user-email">${escapeHtml(cloud.user.email || '')}${lastSyncText ? ` · Última sync: ${escapeHtml(lastSyncText)}` : ''}</div>
+            </div>
+          </div>
+          <div class="backup-actions">
+            <button type="button" class="btn-3d btn-primary btn-sm" id="btn-cloud-upload" ${isBusy ? 'disabled' : ''}>
+              Subir progreso local
+            </button>
+            <button type="button" class="btn-3d btn-secondary btn-sm" id="btn-cloud-download" ${isBusy ? 'disabled' : ''}>
+              Descargar de la nube
+            </button>
+            <button type="button" class="btn-3d btn-outline btn-sm" id="btn-google-signout" ${isBusy ? 'disabled' : ''}>
+              Cerrar sesión
+            </button>
+          </div>
+        ` : `
+          <div class="backup-actions">
+            <button type="button" class="btn-3d btn-google btn-sm" id="btn-google-signin" ${isBusy ? 'disabled' : ''}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z"/>
+                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24Z"/>
+                <path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1Z"/>
+                <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c.9-2.9 3.6-4.9 6.8-4.9Z"/>
+              </svg>
+              <span>Iniciar sesión con Google</span>
+            </button>
+          </div>
+        `}
+
+        ${cloud.error ? `<p style="margin:10px 0 0;font-size:0.84rem;font-weight:700;color:var(--red-dark);">${escapeHtml(cloud.error)}</p>` : ''}
+      </section>
+    `;
+
     dom.viewRoot.innerHTML = `
       <div class="section-header">
         <div>
           <h1 class="section-title">Ajustes y Progreso</h1>
-          <p class="section-subtitle">Personaliza tu meta diaria, corazones, modo lectura y respaldos JSON.</p>
+          <p class="section-subtitle">Sincroniza con Google, ajusta tu meta diaria, corazones, modo lectura y respaldos JSON.</p>
         </div>
       </div>
 
       <div class="settings-stack">
+        ${cloudCardHtml}
+
         <!-- Meta diaria -->
         <section class="card">
           <h2 class="lesson-section-title">Meta diaria de XP</h2>
@@ -1534,6 +1695,23 @@
         </section>
       </div>
     `;
+
+    document.getElementById('btn-google-signin')?.addEventListener('click', () => {
+      if (window.CivilCUCEICloud) window.CivilCUCEICloud.signIn();
+      else showToast('Módulo de nube aún cargando. Intenta de nuevo en un momento.', 'error');
+    });
+
+    document.getElementById('btn-google-signout')?.addEventListener('click', () => {
+      if (window.CivilCUCEICloud) window.CivilCUCEICloud.signOut();
+    });
+
+    document.getElementById('btn-cloud-upload')?.addEventListener('click', () => {
+      if (window.CivilCUCEICloud) window.CivilCUCEICloud.uploadLocal();
+    });
+
+    document.getElementById('btn-cloud-download')?.addEventListener('click', () => {
+      if (window.CivilCUCEICloud) window.CivilCUCEICloud.downloadCloud();
+    });
 
     dom.viewRoot.querySelectorAll('[data-set-goal]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2312,6 +2490,12 @@
       if (ui.view === 'ajustes') renderAjustesView();
     });
 
+    dom.hudSyncBtn?.addEventListener('click', () => {
+      ui.view = 'ajustes';
+      render();
+      scrollToTop();
+    });
+
     dom.btnHeaderSettings?.addEventListener('click', () => {
       ui.view = 'ajustes';
       render();
@@ -2453,6 +2637,9 @@
       return;
     }
     sessionStorage.removeItem('civilcucei_shell_reload');
+    if (window.CivilCUCEICloud && typeof window.CivilCUCEICloud.getStatus === 'function') {
+      ui.cloud = { ...ui.cloud, ...window.CivilCUCEICloud.getStatus() };
+    }
     bindGlobalEvents();
     render();
     registerServiceWorker();

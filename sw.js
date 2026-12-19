@@ -1,12 +1,13 @@
-/* CivilCUCEI Study — Service Worker offline-first v4.5 */
-const CACHE_NAME = 'civil-cucei-v4.5';
-const RUNTIME_CACHE = 'civil-cucei-runtime-v4.5';
+/* CivilCUCEI Study — Service Worker offline-first v4.6 */
+const CACHE_NAME = 'civil-cucei-v4.6';
+const RUNTIME_CACHE = 'civil-cucei-runtime-v4.6';
 
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './firebase-sync.js',
   './manifest.webmanifest',
   './icon.svg',
   './data/solidos.js',
@@ -15,7 +16,8 @@ const CORE_ASSETS = [
   './data/construcciones.js'
 ];
 
-const SHELL_PATH_RE = /\/($|index\.html|styles\.css|app\.js|manifest\.webmanifest|icon\.svg)$/;
+const SHELL_PATH_RE = /\/($|index\.html|styles\.css|app\.js|firebase-sync\.js|manifest\.webmanifest|icon\.svg)$/;
+const FIREBASE_API_HOST_RE = /(firestore\.googleapis\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firebase\.googleapis\.com|accounts\.google\.com|firebaseapp\.com)$/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -43,11 +45,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
+  // Nunca interceptar APIs en vivo de Firebase Auth / Cloud Firestore
+  if (FIREBASE_API_HOST_RE.test(url.hostname)) {
+    return;
+  }
+
   if (url.origin === self.location.origin) {
     const isShellOrNav = request.mode === 'navigate' || SHELL_PATH_RE.test(url.pathname);
 
-    // HTML y shell (index.html, styles.css, app.js): network-first con respaldo en caché
-    // Evita mezclar HTML viejo con JS nuevo al actualizar en móvil
+    // HTML y shell (index.html, styles.css, app.js, firebase-sync.js): network-first con respaldo en caché
     if (isShellOrNav) {
       event.respondWith(
         fetch(request)
@@ -87,7 +93,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Recursos externos (Google Fonts): cache-first para uso sin internet
+  // Recursos estáticos externos (Google Fonts y Firebase SDK en gstatic): cache-first para arranque offline
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) return cachedResponse;
